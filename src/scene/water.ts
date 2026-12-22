@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Point } from '../game/pond.ts';
 import { SKY_GLSL, SUN } from './sky.ts';
 
-const RIPPLES = 16;
+const RIPPLES = 20;
+const DUCK_SLOTS = 6;
 // Zakres obrazu dna; te same liczby ma art/blender/build_water.py.
 const BOTTOM = { x0: -11, x1: 11, z0: -11, z1: 4 };
 
@@ -28,12 +29,12 @@ export class Water {
       uMirror: { value: this.target.texture },
       uMirrorMatrix: { value: new THREE.Matrix4() },
       uRipples: { value: this.ripples },
-      uDuck: { value: new THREE.Vector4(0, 0, 0, 1) },
+      uDucks: { value: Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1)) },
     };
     this.mirror.layers.set(1);
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
-      defines: { RIPPLES },
+      defines: { RIPPLES, DUCK_SLOTS },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
         void main() {
@@ -48,7 +49,7 @@ export class Water {
         uniform sampler2D uMirror;
         uniform mat4 uMirrorMatrix;
         uniform vec4 uRipples[RIPPLES];
-        uniform vec4 uDuck; // xz oraz kierunek dziobem
+        uniform vec4 uDucks[DUCK_SLOTS]; // xz oraz kierunek dziobem
         varying vec3 vWorld;
         ${SKY_GLSL}
 
@@ -91,6 +92,7 @@ export class Water {
             vec2 d = p - r.xy;
             float dist = length(d);
             float front = dist - age * 0.55;
+            if (abs(front) > 0.3) continue;
             float envelope = exp(-front * front * 60.0) * (1.0 - age / 2.5) * r.w;
             slope += d / max(dist, 0.001) * sin(front * 26.0) * envelope * 0.16;
           }
@@ -109,11 +111,14 @@ export class Water {
           vec3 tint = mix(vec3(0.2, 0.24, 0.1), vec3(0.78, 0.62, 0.38), smoothstep(0.3, 0.68, patches));
           floorColor = pow(floorColor, vec3(1.35)) * tint;
           floorColor *= 1.0 + caustics(hit) * 1.6 * (1.0 - depth * 0.6);
-          // Cień kaczki pada na dno w stronę od słońca.
-          vec2 shadowAt = uDuck.xy - uSun.xz / uSun.y * depth;
-          vec2 rel = hit - shadowAt;
-          float along = dot(rel, uDuck.zw), side = dot(rel, vec2(-uDuck.w, uDuck.z));
-          floorColor *= 1.0 - 0.5 * exp(-pow(along / 0.52, 4.0) - pow(side / 0.3, 4.0));
+          // Cienie kaczek padają na dno w stronę od słońca.
+          for (int i = 0; i < DUCK_SLOTS; i++) {
+            vec4 duck = uDucks[i];
+            vec2 rel = hit - (duck.xy - uSun.xz / uSun.y * depth);
+            if (dot(rel, rel) > 0.6) continue;
+            float along = dot(rel, duck.zw), side = dot(rel, vec2(-duck.w, duck.z));
+            floorColor *= 1.0 - 0.5 * exp(-pow(along / 0.44, 4.0) - pow(side / 0.26, 4.0));
+          }
           // Woda pochłania czerwień najszybciej: głębiej jest bardziej zielononiebiesko.
           vec3 through = exp(-vec3(1.15, 0.42, 0.5) * depth);
           vec3 body = floorColor * through + vec3(0.008, 0.07, 0.066) * (1.0 - through.g) * 2.0;
@@ -168,8 +173,10 @@ export class Water {
     renderer.clippingPlanes = [];
   }
 
-  setDuck(duck: { position: Point; heading: number }): void {
-    this.uniforms.uDuck.value.set(duck.position.x, duck.position.z, Math.sin(duck.heading), Math.cos(duck.heading));
+  setDucks(ducks: readonly { position: Point; heading: number }[]): void {
+    ducks.slice(0, DUCK_SLOTS).forEach((d, i) => {
+      this.uniforms.uDucks.value[i].set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
+    });
   }
 
   ripple(p: Point, strength: number): void {

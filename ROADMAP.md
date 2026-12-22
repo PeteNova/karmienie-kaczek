@@ -4,8 +4,8 @@
 |---|---|---|---|
 | 0 | assety i szkielet | zgoda na pobranie | gotowe (kaczkę ze Sketchfab pobiera użytkownik) |
 | 1 | grywalny prototyp | jedna akcja do nakarmienia w każdym trybie | gotowe (tylko emulacja) |
-| 2 | próba wyglądu | akceptacja wyglądu i 30 kl./s | 30 kl./s spełnione, czeka na akceptację wyglądu |
-| 3 | pełna scena | kaczki pasują do sceny | - |
+| 2 | próba wyglądu | akceptacja wyglądu i 30 kl./s | gotowe |
+| 3 | pełna scena | kaczki pasują do sceny | gotowe, czeka na ocenę użytkownika |
 | 4 | dźwięk i odporność na dziecko | 2 min losowych działań bez błędu | - |
 | 5 | wydajność i wydanie | kryteria z PLAN.md, pkt 6 | - |
 
@@ -37,6 +37,15 @@ każdy scenariusz dostaje świeżą przeglądarkę.
 - pierwsze wczytanie ok. 7 MB.
 
 Znane braki: liście lilii są płaskie; chmury i niebo są generowane, nie fotograficzne.
+
+**Etap 3, 2026-12-22/23:**
+- pięć kaczek (3 kaczory, 2 samice, różne wielkości i odcienie), sześć animacji, bez wpadania na siebie;
+- dno i rośliny w pełnej jakości (`sh scripts/build_water.sh --final`);
+- po jednej akcji kaczki jedzą we wszystkich sześciu wariantach;
+- kl./s (Chrome bez okna, UHD 620, limit 60): 60 przy 1366x768, 1920x1080 i 768x1024;
+  renderujemy najwyżej ok. 1,45 mln pikseli (bez limitu przy 1920x1080 było 28 kl./s).
+
+Nie sprawdzono: płynności animacji w ruchu na oko, zwykłego okna przeglądarki, pracy na baterii.
 
 ## Po wydaniu: kolejne scenerie
 

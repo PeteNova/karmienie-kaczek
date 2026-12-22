@@ -4,8 +4,9 @@ import { clampToPond, POND, type Point } from './pond.ts';
 
 export type DuckState = 'swim' | 'notice' | 'approach' | 'eat' | 'happy';
 
-const BILL_REACH = 0.64;
-const NOTICE_TIME = 0.15;
+const BILL_REACH = 0.54;
+/** Z tej odległości przygląda się kaczka, której ziarno zajęła inna. */
+const WATCH_DISTANCE = 1.3;
 const EAT_TIME = 0.6;
 const HAPPY_TIME = 0.9;
 
@@ -16,6 +17,11 @@ export class DuckBrain {
   heading = 0.6; // obrót wokół Y; 0 = przodem do kamery (+Z)
   speed = 0;
   eaten = 0;
+  noticeTime = 0.15;
+  /** Ziarno przydzielone przez stado; samotna kaczka bierze najbliższe. */
+  claim: Pellet | null = null;
+  /** Ustawiane przez stado: ta kaczka tylko się przygląda. */
+  watching = false;
   private wander: Point;
   private food: Pellet | null = null;
   private readonly random: () => number;
@@ -32,6 +38,7 @@ export class DuckBrain {
   }
 
   private nearest(food: Food): Pellet | null {
+    if (this.claim && food.pellets.includes(this.claim)) return this.claim;
     let best: Pellet | null = null;
     let bestDistance = Infinity;
     for (const p of food.pellets) {
@@ -61,7 +68,7 @@ export class DuckBrain {
         this.food = this.nearest(food);
         if (!this.food) { this.set('swim'); break; }
         this.turnTowards(this.food.target, dt, 8);
-        if (this.stateTime >= NOTICE_TIME) this.set('approach');
+        if (this.stateTime >= this.noticeTime) this.set('approach');
         break;
       }
       case 'approach': {
@@ -70,9 +77,10 @@ export class DuckBrain {
         const t = this.food.target;
         const distance = Math.hypot(t.x - this.position.x, t.z - this.position.z);
         const aligned = this.turnTowards(t, dt, 5);
-        if (distance <= BILL_REACH && this.food.landed) { this.set('eat'); break; }
+        const reach = this.watching ? WATCH_DISTANCE : BILL_REACH;
+        if (!this.watching && distance <= reach && this.food.landed) { this.set('eat'); break; }
         // Kaczka nie krąży wokół bliskiego ziarna: najpierw się obraca, potem płynie.
-        this.speed = distance > BILL_REACH * 0.8 && (aligned || distance > 0.6) ? Math.min(1.2, 0.3 + distance) : 0;
+        this.speed = distance > reach * 0.8 && (aligned || distance > 0.6) ? Math.min(1.2, 0.3 + distance) : 0;
         this.move(dt);
         break;
       }

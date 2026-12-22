@@ -12,6 +12,6 @@ export interface ModelConfig {
 const sameNames = Object.fromEntries(ANIMATIONS.map((n) => [n, n])) as Record<AnimationName, string>;
 
 export const DUCKS: Record<'male' | 'female', ModelConfig> = {
-  male: { url: '/assets/duck_male.glb', scale: 1.9, animations: sameNames },
-  female: { url: '/assets/duck_female.glb', scale: 1.9, animations: sameNames },
+  male: { url: '/assets/duck_male.glb', scale: 1.6, animations: sameNames },
+  female: { url: '/assets/duck_female.glb', scale: 1.6, animations: sameNames },
 };

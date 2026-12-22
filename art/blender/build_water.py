@@ -249,14 +249,26 @@ def lily_pads(x, z, count, spread):
     for i in range(count):
         px, pz = x + rng.gauss(0, spread), z + rng.gauss(0, spread * 0.7)
         radius, turn, y = rng.uniform(0.1, 0.24), rng.uniform(0, math.tau), 0.006 + i * 0.0007
-        verts = [to_blender(px, y, pz)]
-        sides = 22
-        for s in range(sides + 1):
-            a = turn + 0.22 + s / sides * (math.tau - 0.44)
-            r = radius * (1 + 0.05 * math.sin(a * 5))
-            verts.append(to_blender(px + math.cos(a) * r, y + 0.006, pz + math.sin(a) * r))
-        faces = [[0, s + 2, s + 1] for s in range(sides)]
-        groups.setdefault(f"pad{i % 3}", []).append(new_object("pad", verts, faces, greens[i % 3]))
+        # Pierścienie wierzchołków: podwinięty brzeg i żyłki (atrybut „shade” po wypaleniu).
+        sides, rings = 44, [(0.45, 0.0, 1.0), (0.86, 0.002, 1.0), (1.0, 0.016, 0.7)]
+        verts, shade, faces = [to_blender(px, y, pz)], [1.35], []
+        for k, (part, lift, tone) in enumerate(rings):
+            for s_ in range(sides + 1):
+                a = turn + 0.2 + s_ / sides * (math.tau - 0.4)
+                r = radius * part * (1 + 0.045 * math.sin(a * 5) * part)
+                wave = 0.006 * math.sin(a * 3 + turn) * part
+                verts.append(to_blender(px + math.cos(a) * r, y + 0.005 + lift + wave, pz + math.sin(a) * r))
+                vein = 1.3 if s_ % 5 == 2 and k < 2 else 1.0
+                shade.append(tone * vein * rng.uniform(0.85, 1.12))
+        row = sides + 1
+        for s_ in range(sides):
+            faces.append([0, s_ + 2, s_ + 1])
+            for k in range(len(rings) - 1):
+                inner, outer = 1 + k * row + s_, 1 + (k + 1) * row + s_
+                faces.append([inner, inner + 1, outer + 1, outer])
+        pad = new_object("pad", verts, faces, greens[i % 3])
+        pad.data.attributes.new("shade", "FLOAT", "POINT").data.foreach_set("value", shade)
+        groups.setdefault(f"pad{i % 3}", []).append(pad)
         if i == 1:
             for ring, (n, length, lift, material) in enumerate(
                     [(11, 0.1, 0.035, petal), (8, 0.07, 0.065, petal), (6, 0.025, 0.05, heart)]):
@@ -333,6 +345,13 @@ def bake_vertices(obj, ambient, share):
     values = [0.0] * (len(mesh.vertices) * 4)
     mesh.color_attributes["bake"].data.foreach_get("color", values)
     mesh.color_attributes.remove(mesh.color_attributes["bake"])
+    if "shade" in mesh.attributes:
+        shade = [0.0] * len(mesh.vertices)
+        mesh.attributes["shade"].data.foreach_get("value", shade)
+        for i, k in enumerate(shade):
+            for c in range(3):
+                values[i * 4 + c] *= k
+        mesh.attributes.remove(mesh.attributes["shade"])
     light = mesh.attributes.new("_light", "FLOAT_VECTOR", "POINT")
     # Cienkie liście zasłaniają same siebie, więc część światła to stałe światło otoczenia.
     light.data.foreach_set("vector", [v * (1 - share) + ambient[i % 4] * share

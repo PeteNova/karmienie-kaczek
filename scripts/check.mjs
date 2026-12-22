@@ -175,9 +175,9 @@ try {
       await load(1366, 768);
       const start = Date.now();
       await act(1366, 768);
-      const reacted = await run('game.food.pellets.length + game.brain.eaten > 0');
-      while (Date.now() - start < 12000 && !(await run('game.brain.eaten > 0'))) await sleep(100);
-      const eaten = await run('game.brain.eaten');
+      const reacted = await run('game.food.pellets.length + game.flock.eaten > 0');
+      while (Date.now() - start < 12000 && !(await run('game.flock.eaten > 0'))) await sleep(100);
+      const eaten = await run('game.flock.eaten');
       failed ||= !reacted || !eaten;
       console.log(`${name}: reakcja=${reacted} zjedzone=${eaten} po ${((Date.now() - start) / 1000).toFixed(1)} s`);
     });
@@ -191,7 +191,7 @@ try {
       await MODES.dotyk(w, h);
       await sleep(250);
       await shot(`rzut_${w}x${h}`);
-      for (let i = 0; i < 80 && (await run('game.brain.state')) !== 'eat'; i++) await sleep(50);
+      for (let i = 0; i < 80 && !(await run(`game.flock.ducks.some(d => d.state === 'eat')`)); i++) await sleep(50);
       await sleep(150);
       await shot(`je_${w}x${h}`);
       await sleep(2500);

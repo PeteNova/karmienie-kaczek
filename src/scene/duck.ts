@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { ANIMATIONS, type AnimationName, type ModelConfig } from '../config/models.ts';
@@ -6,19 +7,31 @@ import type { DuckBrain, DuckState } from '../game/duck-brain.ts';
 
 const IDLE: AnimationName[] = ['preen', 'quack', 'dive', 'preen', 'shake'];
 
+export interface DuckLook {
+  size: number;
+  tint: [number, number, number];
+}
+
 export class DuckView {
   readonly root = new THREE.Group();
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = {} as Record<AnimationName, THREE.AnimationAction>;
   private current: THREE.AnimationAction;
   private state: DuckState = 'swim';
-  private idleIn = 6;
+  private idleIn: number;
 
-  private constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], config: ModelConfig) {
-    model.scale.setScalar(config.scale);
-    // Siatka ze szkieletem ma sferę z pozy spoczynkowej, więc nurkowanie mogłoby ją „zgubić”.
-    model.traverse((o) => { o.frustumCulled = false; });
+  private constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], config: ModelConfig, look: DuckLook) {
+    model.scale.setScalar(config.scale * look.size);
+    model.traverse((o) => {
+      // Siatka ze szkieletem ma sferę z pozy spoczynkowej, więc nurkowanie mogłoby ją „zgubić”.
+      o.frustumCulled = false;
+      if (o instanceof THREE.Mesh) {
+        o.material = (o.material as THREE.MeshStandardMaterial).clone();
+        o.material.color.multiply(new THREE.Color(...look.tint));
+      }
+    });
     this.root.add(model);
+    this.idleIn = 2 + Math.random() * 12;
     this.mixer = new THREE.AnimationMixer(model);
     for (const name of ANIMATIONS) {
       const clip = THREE.AnimationClip.findByName(clips, config.animations[name]);
@@ -32,12 +45,14 @@ export class DuckView {
     }
     this.current = this.actions.swim;
     this.current.play();
+    this.current.time = Math.random() * 2;
     this.mixer.addEventListener('finished', () => this.play('swim'));
   }
 
-  static async load(config: ModelConfig): Promise<DuckView> {
+  /** Wczytuje model raz i zwraca fabrykę kaczek o różnym wyglądzie. */
+  static async load(config: ModelConfig): Promise<(look: DuckLook) => DuckView> {
     const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(config.url);
-    return new DuckView(gltf.scene, gltf.animations, config);
+    return (look) => new DuckView(clone(gltf.scene), gltf.animations, config, look);
   }
 
   private play(name: AnimationName, fade = 0.15): void {
