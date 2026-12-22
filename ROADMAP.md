@@ -4,7 +4,7 @@
 |---|---|---|---|
 | 0 | assety i szkielet | zgoda na pobranie | gotowe (kaczkę ze Sketchfab pobiera użytkownik) |
 | 1 | grywalny prototyp | jedna akcja do nakarmienia w każdym trybie | gotowe (tylko emulacja) |
-| 2 | próba wyglądu | akceptacja wyglądu i 30 kl./s | - |
+| 2 | próba wyglądu | akceptacja wyglądu i 30 kl./s | 30 kl./s spełnione, czeka na akceptację wyglądu |
 | 3 | pełna scena | kaczki pasują do sceny | - |
 | 4 | dźwięk i odporność na dziecko | 2 min losowych działań bez błędu | - |
 | 5 | wydajność i wydanie | kryteria z PLAN.md, pkt 6 | - |
@@ -18,6 +18,18 @@
 Nie sprawdzono: prawdziwego ekranu dotykowego i rysika, ignorowania dłoni, wielu palców
 naraz, przeciągania. Raz w trakcie serii przeglądarka zgłosiła błędy shaderów (wygląda na
 utratę kontekstu WebGL), a gra się nie wczytała; powtórka przeszła bez błędów.
+
+**Etap 2, 2026-12-22:**
+- brzeg z próbnym wypaleniem, docelowa woda, kaczor z sześcioma animacjami (samica gotowa,
+  pojawi się w etapie 3);
+- po jednej akcji kaczka je we wszystkich sześciu wariantach;
+- kl./s: 59-60 przy 1366x768, 1920x1080 i 768x1024 (Chrome bez okna, limit 60). Przy
+  wcześniejszych seriach tego dnia bywało 36-46, prawdopodobnie przez tryb zasilania laptopa;
+- pierwsze wczytanie: ok. 20 MB.
+
+Znane braki: w pionie dużo pustej ziemi na pierwszym planie; odbicie kaczki jest udawane
+(ciemna plama). Test w przeglądarce bez okna zawieszał się po kilku przeładowaniach, dlatego
+każdy scenariusz dostaje świeżą przeglądarkę.
 
 ## Przyszłość: Tripo
 

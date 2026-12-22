@@ -17,7 +17,13 @@ Pliki w `public/assets/` powstają z `art/source/`:
 ```
 python -I scripts/download_assets.py
 blender --background --factory-startup --python art/blender/make_runtime_textures.py
+sh scripts/build_bank.sh            # --final dla pełnej jakości
+blender --background --factory-startup --python art/blender/build_duck.py
+npx gltf-transform meshopt public/assets/duck_male.glb public/assets/duck_male.glb
+npx gltf-transform meshopt public/assets/duck_female.glb public/assets/duck_female.glb
 ```
+
+Kaczki wymagają ręcznie pobranych plików ze Sketchfab (ścieżki w `art/blender/build_duck.py`).
 
 ## Struktura
 

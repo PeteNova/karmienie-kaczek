@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { DUCKS } from './config/models.ts';
 import { DuckBrain } from './game/duck-brain.ts';
 import { Food } from './game/food.ts';
 import { POND, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
 import { DuckView } from './scene/duck.ts';
-import { createGround } from './scene/ground.ts';
+import { loadBank } from './scene/bank.ts';
 import { PelletView } from './scene/pellets.ts';
 import { Water } from './scene/water.ts';
 
@@ -15,9 +16,12 @@ async function start(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
   document.body.prepend(renderer.domElement);
 
-  const env = await new HDRLoader().loadAsync('/assets/env_2k.hdr');
+  const [env, bank, duck] = await Promise.all([
+    new HDRLoader().loadAsync('/assets/env_2k.hdr'), loadBank(), DuckView.load(DUCKS.male),
+  ]);
   env.mapping = THREE.EquirectangularReflectionMapping;
   const scene = new THREE.Scene();
   scene.background = env;
@@ -32,7 +36,6 @@ async function start(): Promise<void> {
   const water = new Water(env, ENV_ROTATION);
   const pellets = new PelletView();
   const brain = new DuckBrain();
-  const duck = new DuckView();
   const food = new Food();
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(0.16, 0.2, 48),
@@ -41,7 +44,7 @@ async function start(): Promise<void> {
   marker.rotation.x = -Math.PI / 2;
   marker.visible = false;
   marker.renderOrder = 3;
-  scene.add(createGround(new THREE.TextureLoader()), water.mesh, duck.root, pellets.mesh, marker);
+  scene.add(bank, water.mesh, duck.root, pellets.mesh, marker);
 
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
   const focus = new THREE.Vector3(0, 0, -0.7);
@@ -49,8 +52,10 @@ async function start(): Promise<void> {
   const resize = () => {
     camera.aspect = innerWidth / innerHeight;
     // W węższym oknie kamera się cofa, żeby staw mieścił się w kadrze.
-    const distance = 4.6 * Math.max(1, 1.45 / camera.aspect);
-    home.set(0, 0.45 * distance, focus.z + distance);
+    const distance = 4.25 * Math.max(1, 1.3 / camera.aspect);
+    // W pionie patrzymy bardziej z góry, żeby staw wypełniał kadr.
+    const height = 0.45 + 0.5 * Math.max(0, 1 - camera.aspect);
+    home.set(0, height * distance, focus.z + distance);
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
   };
@@ -102,10 +107,11 @@ async function start(): Promise<void> {
     }
     wake -= dt * brain.speed;
     if (wake <= 0) {
-      water.ripple(brain.position, 0.22);
-      wake = 0.16;
+      water.ripple(brain.position, 0.1);
+      wake = 0.2;
     }
-    duck.update(brain, time);
+    duck.update(brain, dt);
+    water.setDuck(brain);
     pellets.update(food, time);
     camera.position.set(home.x + Math.sin(time * 0.17) * 0.05, home.y + Math.sin(time * 0.23) * 0.025, home.z);
     camera.lookAt(focus);

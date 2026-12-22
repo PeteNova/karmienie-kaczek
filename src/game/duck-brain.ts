@@ -4,7 +4,7 @@ import { clampToPond, POND, type Point } from './pond.ts';
 
 export type DuckState = 'swim' | 'notice' | 'approach' | 'eat' | 'happy';
 
-const BILL_REACH = 0.34;
+const BILL_REACH = 0.45;
 const NOTICE_TIME = 0.15;
 const EAT_TIME = 0.6;
 const HAPPY_TIME = 0.9;
@@ -116,6 +116,6 @@ export class DuckBrain {
     this.position = clampToPond({
       x: this.position.x + Math.sin(this.heading) * this.speed * dt,
       z: this.position.z + Math.cos(this.heading) * this.speed * dt,
-    }, 0.3);
+    }, 0.45);
   }
 }

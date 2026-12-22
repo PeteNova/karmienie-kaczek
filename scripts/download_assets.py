@@ -61,6 +61,12 @@ def main():
         fetch(g["url"], f"models/{name}/{name}.gltf", g["md5"])
         for rel, inc in g.get("include", {}).items():
             fetch(inc["url"], f"models/{name}/{rel}", inc["md5"])
+    # Maski przezroczystości liści nie są częścią paczki glTF.
+    for name in MODELS:
+        maps = files(name)
+        if "Alpha" in maps:
+            a = maps["Alpha"]["1k"]["png"]
+            fetch(a["url"], f"models/{name}/textures/{name}_alpha_1k.png", a["md5"])
     for name in TEXTURES:
         maps = files(name)
         for key in ("Diffuse", "nor_gl", "arm"):

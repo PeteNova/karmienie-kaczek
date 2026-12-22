@@ -9,8 +9,14 @@ kaczką: Sketchfab wymaga logowania. Licencje i rozmiary sprawdzone 2026-12-22.
 |---|---|---|---|
 | [Realistic Mallard Duck - Game Ready Asset](https://sketchfab.com/3d-models/realistic-mallard-duck-game-ready-asset-dd33cd2e30944a4aae2de1a06a828f4f) (GLB, ok. 12 tys. trójkątów, bez animacji) | Hdjusj (3Dima) | CC BY 4.0 | 5,8 |
 
-Szkielet i animacje powstaną w Blenderze, kaczka-samica jako przemalowana tekstura.
-Pobranie ze Sketchfab wymaga zalogowania.
+| [Mariana Mallard](https://sketchfab.com/3d-models/mariana-mallard-c105037651e44050b7e82ffcc212bec3) (samica, ok. 1 mln trójkątów przed redukcją) | curatorium | CC BY 4.0 | 57,6 |
+
+Oba pliki pobrał użytkownik ze Sketchfab (2026-12-22); autor i licencja zgadzają się z zapisem
+w samych plikach (`python -I scripts/glb_info.py`). Zmiany własne: redukcja siatki, szkielet,
+sześć animacji, zmniejszone tekstury (`art/blender/build_duck.py`).
+
+Trzeci dostarczony plik, [Realistic (Stag) Deer](https://sketchfab.com/3d-models/realistic-stag-deer-animal-3d-model-free-f27d14c45f2848059377cb9d7d35334f)
+(iRahulRajput, CC BY 4.0), nie jest używany w grze.
 
 Odrzucone: [Mallard Duck (Male)](https://sketchfab.com/3d-models/mallard-duck-male-16c14682b3414f34b26bf4d558d40a0f)
 i [Duck_Walk](https://sketchfab.com/3d-models/duck-walk-free-415584bc3224484fba20a482592e2157)
@@ -34,7 +40,9 @@ i [Duck_Walk](https://sketchfab.com/3d-models/duck-walk-free-415584bc3224484fba2
 | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles) 2K | Amal Kumar | dno przy brzegu | 10,7 |
 | [mossy_rock](https://polyhaven.com/a/mossy_rock) 2K | Rob Tuytel | kamienie | 12,4 |
 
-Razem 143,5 MB. To materiał źródłowy; do gry trafią wypalone i skompresowane pliki.
+Do roślin dochodzą maski przezroczystości z tych samych stron (CC0, ok. 1,1 MB).
+
+Razem ok. 145 MB. To materiał źródłowy; do gry trafią wypalone i skompresowane pliki.
 Trzciny, pałki wodne, lilie i karmę zrobię sam w Blenderze.
 
 ## Dźwięki

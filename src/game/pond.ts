@@ -4,7 +4,7 @@ export interface Point { x: number; z: number }
 export const POND = { cx: 0, cz: -0.5, rx: 2.5, rz: 1.8 };
 
 /** Wspomaganie celowania: punkt poza stawem przechodzi na najbliższą wodę przy brzegu. */
-export function clampToPond(p: Point, margin = 0.2): Point {
+export function clampToPond(p: Point, margin = 0.3): Point {
   const rx = POND.rx - margin;
   const rz = POND.rz - margin;
   const dx = p.x - POND.cx;

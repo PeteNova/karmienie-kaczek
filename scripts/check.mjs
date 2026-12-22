@@ -15,13 +15,9 @@ const browser = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
 ].find((p) => p && existsSync(p));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const profile = mkdtempSync(join(tmpdir(), 'kaczki-'));
 const port = 9333;
-const child = spawn(browser, [
-  '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-  '--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--no-first-run', 'about:blank',
-], { stdio: 'ignore' });
-
+let child;
+let profile;
 let socket;
 let id = 0;
 const waiting = new Map();
@@ -48,6 +44,7 @@ async function connect() {
       socket.onmessage = ({ data }) => {
         const m = JSON.parse(data);
         if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description);
+        if (m.method === 'Runtime.consoleAPICalled' && /Context (Lost|Restored)/.test(m.params.args[0]?.value ?? '')) errors.push(m.params.args[0].value);
         if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
         const w = waiting.get(m.id);
         if (!w) return;
@@ -63,15 +60,61 @@ async function connect() {
   throw new Error('brak połączenia z przeglądarką');
 }
 
+async function open() {
+  profile = mkdtempSync(join(tmpdir(), 'kaczki-'));
+  child = spawn(browser, [
+    '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+    '--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--no-first-run', 'about:blank',
+  ], { stdio: 'ignore' });
+  await connect();
+  await send('Page.enable');
+  await send('Runtime.enable');
+}
+
+async function close() {
+  socket?.close();
+  waiting.clear();
+  if (child && child.exitCode === null) {
+    const gone = new Promise((r) => child.once('exit', r));
+    child.kill();
+    await Promise.race([gone, sleep(5000)]);
+  }
+  await sleep(500);
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); } catch { /* profil jeszcze zajęty */ }
+}
+
+let retries = 0;
+/** Świeża przeglądarka na scenariusz; zawieszenie powtarzamy raz i wypisujemy. */
+async function scenario(label, body) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await open();
+      return await body();
+    } catch (e) {
+      if (attempt > 1) throw e;
+      retries++;
+      console.log(`POWTÓRKA (${label}): ${e.message}`);
+    } finally {
+      await close();
+    }
+  }
+}
+
 async function load(width, height) {
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  const start = Date.now();
   await send('Page.navigate', { url: URL_ });
   await sleep(500);
-  for (let i = 0; i < 100; i++) {
-    if (await run('!!window.game && window.game.frames() > 10')) return;
+  while (Date.now() - start < 90000) {
+    if (await run('!!window.game && window.game.frames() > 10')) {
+      console.log(`  wczytanie: ${((Date.now() - start) / 1000).toFixed(1)} s`);
+      return;
+    }
     await sleep(200);
   }
-  throw new Error('gra się nie wczytała');
+  const state = await run(`JSON.stringify({ gra: !!window.game, klatki: window.game?.frames(),
+    pliki: performance.getEntriesByType('resource').filter(r => r.name.includes('/assets/')).map(r => [r.name.split('/').pop(), Math.round(r.responseEnd)]) })`);
+  throw new Error(`gra się nie wczytała w 90 s: ${state}`);
 }
 
 async function shot(name) {
@@ -116,41 +159,51 @@ const fps = () => run(`(async () => { const a = game.frames(), t = performance.n
 const SIZES = [[1366, 768], [1920, 1080], [768, 1024]];
 try {
   mkdirSync(OUT, { recursive: true });
-  await connect();
-  await send('Page.enable');
-  await send('Runtime.enable');
   let failed = false;
-  for (const [name, act] of Object.entries(MODES)) {
-    await load(1366, 768);
-    const start = Date.now();
-    await act(1366, 768);
-    const reacted = await run('game.food.pellets.length + game.brain.eaten > 0');
-    while (Date.now() - start < 12000 && !(await run('game.brain.eaten > 0'))) await sleep(100);
-    const eaten = await run('game.brain.eaten');
-    failed ||= !reacted || !eaten;
-    console.log(`${name}: reakcja=${reacted} zjedzone=${eaten} po ${((Date.now() - start) / 1000).toFixed(1)} s`);
+  let gpu = '';
+  if (process.env.SHOT_ONLY) {
+    await scenario('podgląd', async () => {
+      await load(1366, 768);
+      await sleep(1500);
+      await shot('podglad');
+      console.log('trójkąty:', await run('game.renderer.info.render.triangles'), 'wywołania:', await run('game.renderer.info.render.calls'));
+    });
   }
-  for (const [w, h] of SIZES) {
-    await load(w, h);
-    await sleep(2000);
-    await shot(`scena_${w}x${h}`);
-    console.log(`${w}x${h}: ${await fps()} kl./s`);
-    await MODES.dotyk(w, h);
-    await sleep(250);
-    await shot(`rzut_${w}x${h}`);
-    await sleep(2500);
-    await shot(`po_${w}x${h}`);
+  for (const [name, act] of process.env.SHOT_ONLY ? [] : Object.entries(MODES)) {
+    await scenario(name, async () => {
+      await load(1366, 768);
+      const start = Date.now();
+      await act(1366, 768);
+      const reacted = await run('game.food.pellets.length + game.brain.eaten > 0');
+      while (Date.now() - start < 12000 && !(await run('game.brain.eaten > 0'))) await sleep(100);
+      const eaten = await run('game.brain.eaten');
+      failed ||= !reacted || !eaten;
+      console.log(`${name}: reakcja=${reacted} zjedzone=${eaten} po ${((Date.now() - start) / 1000).toFixed(1)} s`);
+    });
   }
-  console.log('GPU:', await run(`(() => { const g = game.renderer.getContext(); return g.getParameter(g.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL); })()`));
-  console.log('błędy:', errors.length ? errors : 'brak');
+  for (const [w, h] of process.env.SHOT_ONLY ? [] : SIZES) {
+    await scenario(`${w}x${h}`, async () => {
+      await load(w, h);
+      await sleep(2000);
+      await shot(`scena_${w}x${h}`);
+      console.log(`${w}x${h}: ${await fps()} kl./s`);
+      await MODES.dotyk(w, h);
+      await sleep(250);
+      await shot(`rzut_${w}x${h}`);
+      for (let i = 0; i < 80 && (await run('game.brain.state')) !== 'eat'; i++) await sleep(50);
+      await sleep(150);
+      await shot(`je_${w}x${h}`);
+      await sleep(2500);
+      await shot(`po_${w}x${h}`);
+      gpu = await run(`(() => { const g = game.renderer.getContext(); return g.getParameter(g.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL); })()`);
+    });
+  }
+  if (gpu) console.log('GPU:', gpu);
+  console.log('powtórki:', retries, '| błędy:', errors.length ? errors : 'brak');
   process.exitCode = failed || errors.length ? 1 : 0;
 } catch (e) {
   console.error('BŁĄD:', e.message);
+  console.error('konsola:', errors.map((x) => String(x).slice(0, 150)).slice(0, 8));
   process.exitCode = 1;
-} finally {
-  socket?.close();
-  child.kill();
-  await sleep(1000);
-  try { rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); } catch { /* profil jeszcze zajęty */ }
-  process.exit();
 }
+process.exit();
