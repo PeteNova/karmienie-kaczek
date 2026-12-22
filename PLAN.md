@@ -32,6 +32,10 @@ Karta wpływa na dwie decyzje:
 | Modele i tekstury | GLB z Meshopt, KTX2 | małe pliki, szybkie wczytywanie |
 | Offline | PWA z pamięcią podręczną | gra działa bez internetu |
 
+**Zmiana 2026-12-22 (decyzja użytkownika):** zamiast stawu z brzegiem cała przestrzeń gry
+to przejrzysta woda: widoczne dno z kamykami, odbicie nieba i chmur, rośliny i kamienie
+wystające z wody. Zamiast lightmap brzegu: obraz dna i światło w wierzchołkach z Blendera.
+
 ## 3. Sterowanie
 
 Wszystkie urządzenia wywołują jedną akcję: `rzućKarmę(miejsce, ilość)`.

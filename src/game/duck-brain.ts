@@ -4,7 +4,7 @@ import { clampToPond, POND, type Point } from './pond.ts';
 
 export type DuckState = 'swim' | 'notice' | 'approach' | 'eat' | 'happy';
 
-const BILL_REACH = 0.45;
+const BILL_REACH = 0.64;
 const NOTICE_TIME = 0.15;
 const EAT_TIME = 0.6;
 const HAPPY_TIME = 0.9;
@@ -72,7 +72,7 @@ export class DuckBrain {
         const aligned = this.turnTowards(t, dt, 5);
         if (distance <= BILL_REACH && this.food.landed) { this.set('eat'); break; }
         // Kaczka nie krąży wokół bliskiego ziarna: najpierw się obraca, potem płynie.
-        this.speed = distance > BILL_REACH * 0.8 && (aligned || distance > 0.6) ? Math.min(0.9, 0.25 + distance) : 0;
+        this.speed = distance > BILL_REACH * 0.8 && (aligned || distance > 0.6) ? Math.min(1.2, 0.3 + distance) : 0;
         this.move(dt);
         break;
       }
@@ -116,6 +116,6 @@ export class DuckBrain {
     this.position = clampToPond({
       x: this.position.x + Math.sin(this.heading) * this.speed * dt,
       z: this.position.z + Math.cos(this.heading) * this.speed * dt,
-    }, 0.45);
+    }, 0.55);
   }
 }

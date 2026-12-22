@@ -16,8 +16,7 @@ Pliki w `public/assets/` powstają z `art/source/`:
 
 ```
 python -I scripts/download_assets.py
-blender --background --factory-startup --python art/blender/make_runtime_textures.py
-sh scripts/build_bank.sh            # --final dla pełnej jakości
+sh scripts/build_water.sh           # dno i rośliny; --final dla pełnej jakości
 blender --background --factory-startup --python art/blender/build_duck.py
 npx gltf-transform meshopt public/assets/duck_male.glb public/assets/duck_male.glb
 npx gltf-transform meshopt public/assets/duck_female.glb public/assets/duck_female.glb

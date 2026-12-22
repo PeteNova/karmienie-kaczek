@@ -15,7 +15,7 @@ const browser = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
 ].find((p) => p && existsSync(p));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const port = 9333;
+let port = 9333;
 let child;
 let profile;
 let socket;
@@ -61,6 +61,7 @@ async function connect() {
 }
 
 async function open() {
+  port += 1; // nowy port: poprzednia przeglądarka może jeszcze go trzymać
   profile = mkdtempSync(join(tmpdir(), 'kaczki-'));
   child = spawn(browser, [
     '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
@@ -138,7 +139,7 @@ const MODES = {
     await mouse('mousePressed', w * 0.3, h * 0.65, { pointerType: 'pen', force: 0.8 });
     await mouse('mouseReleased', w * 0.3, h * 0.65, { pointerType: 'pen' });
   },
-  mysz_w_niebo: async (w) => {
+  mysz_przy_krawedzi: async (w) => {
     await mouse('mousePressed', w * 0.9, 5);
     await mouse('mouseReleased', w * 0.9, 5);
   },

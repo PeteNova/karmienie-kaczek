@@ -15,7 +15,7 @@ test('rzut poza staw ląduje na wodzie', () => {
 
 test('jeden rzut w dowolne miejsce kończy się jedzeniem', () => {
   const places = [];
-  for (let x = -3; x <= 3; x += 0.5) for (let z = -2.5; z <= 1.5; z += 0.5) places.push({ x, z });
+  for (let x = -4; x <= 4; x += 0.5) for (let z = -3.5; z <= 2; z += 0.5) places.push({ x, z });
   for (const place of places) {
     const food = new Food();
     const duck = new DuckBrain();

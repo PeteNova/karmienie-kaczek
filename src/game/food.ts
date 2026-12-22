@@ -30,7 +30,7 @@ export class Food {
           x: center.x + (this.random() - 0.5) * spread * 2,
           z: center.z + (this.random() - 0.5) * spread * 2,
         }),
-        from: { x: center.x * 0.4, y: 1.1, z: 2.6 },
+        from: { x: center.x * 0.4, y: 1.3, z: 3.2 },
         age: -i * 0.02,
         landed: false,
       });

@@ -31,6 +31,17 @@ Znane braki: w pionie dużo pustej ziemi na pierwszym planie; odbicie kaczki jes
 (ciemna plama). Test w przeglądarce bez okna zawieszał się po kilku przeładowaniach, dlatego
 każdy scenariusz dostaje świeżą przeglądarkę.
 
+**Etap 2, druga wersja, 2026-12-22** (otwarta woda zamiast stawu z brzegiem):
+- po jednej akcji kaczka je we wszystkich sześciu wariantach;
+- kl./s (Chrome bez okna, UHD 620, limit 60): 60 przy 1366x768 i 768x1024, 50 przy 1920x1080;
+- pierwsze wczytanie ok. 7 MB.
+
+Znane braki: liście lilii są płaskie; chmury i niebo są generowane, nie fotograficzne.
+
+## Po wydaniu: kolejne scenerie
+
+Pomysły do decyzji: jezioro z pomostem, rzeczka na łące. Każda wymaga własnego dna i roślin.
+
 ## Przyszłość: Tripo
 
 Teraz korzystamy wyłącznie z darmowych assetów; Tripo nie jest używane. W przyszłości

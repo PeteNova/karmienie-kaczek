@@ -7,7 +7,7 @@ export class PelletView {
 
   constructor() {
     this.mesh = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(0.042, 1),
+      new THREE.IcosahedronGeometry(0.05, 1),
       new THREE.MeshStandardMaterial({ color: 0xd9a95b, roughness: 0.8 }),
       MAX_PELLETS,
     );

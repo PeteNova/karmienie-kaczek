@@ -45,6 +45,10 @@ Do roślin dochodzą maski przezroczystości z tych samych stron (CC0, ok. 1,1 M
 Razem ok. 145 MB. To materiał źródłowy; do gry trafią wypalone i skompresowane pliki.
 Trzciny, pałki wodne, lilie i karmę zrobię sam w Blenderze.
 
+W grze są teraz użyte: ganges_river_pebbles (dno), rock_moss_set_01, grass_medium_02,
+fern_02, dead_tree_trunk i obie kaczki. Trzciny, pałki, lilie, niebo i chmury powstają
+w kodzie. Pozostałe pobrane pliki (w tym HDRI) zostają w `art/source/`, gra ich nie używa.
+
 ## Dźwięki
 
 | Dźwięk | Autor | Licencja | MB |

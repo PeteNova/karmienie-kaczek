@@ -1,39 +1,38 @@
 import * as THREE from 'three';
-import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { DUCKS } from './config/models.ts';
 import { DuckBrain } from './game/duck-brain.ts';
 import { Food } from './game/food.ts';
 import { POND, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
 import { DuckView } from './scene/duck.ts';
-import { loadBank } from './scene/bank.ts';
+import { loadProps } from './scene/props.ts';
+import { createCloudTexture, createSkyEnvironment, SUN } from './scene/sky.ts';
 import { PelletView } from './scene/pellets.ts';
 import { Water } from './scene/water.ts';
-
-const ENV_ROTATION = 0;
 
 async function start(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.0;
   document.body.prepend(renderer.domElement);
 
-  const [env, bank, duck] = await Promise.all([
-    new HDRLoader().loadAsync('/assets/env_2k.hdr'), loadBank(), DuckView.load(DUCKS.male),
+  const [bottom, props, duck] = await Promise.all([
+    new THREE.TextureLoader().loadAsync('/assets/bottom.jpg'), loadProps(), DuckView.load(DUCKS.male),
   ]);
-  env.mapping = THREE.EquirectangularReflectionMapping;
+  bottom.colorSpace = THREE.SRGBColorSpace;
+  bottom.anisotropy = 4;
+  bottom.wrapS = bottom.wrapT = THREE.MirroredRepeatWrapping;
+  const clouds = createCloudTexture();
   const scene = new THREE.Scene();
-  scene.background = env;
-  scene.environment = env;
-  scene.backgroundRotation.y = ENV_ROTATION;
-  scene.environmentRotation.y = ENV_ROTATION;
+  scene.environment = createSkyEnvironment(renderer, clouds);
 
-  const sun = new THREE.DirectionalLight(0xfff1dc, 1.2);
-  sun.position.set(2, 4, 2);
+  const sun = new THREE.DirectionalLight(0xfff1dc, 1.6);
+  sun.position.copy(SUN);
+  sun.layers.enableAll();
   scene.add(sun);
 
-  const water = new Water(env, ENV_ROTATION);
+  const water = new Water(bottom, clouds);
   const pellets = new PelletView();
   const brain = new DuckBrain();
   const food = new Food();
@@ -44,20 +43,23 @@ async function start(): Promise<void> {
   marker.rotation.x = -Math.PI / 2;
   marker.visible = false;
   marker.renderOrder = 3;
-  scene.add(bank, water.mesh, duck.root, pellets.mesh, marker);
+  scene.add(props, water.mesh, duck.root, pellets.mesh, marker);
+  // Warstwa 1 odbija się w wodzie.
+  for (const root of [props, duck.root]) root.traverse((o) => o.layers.enable(1));
 
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-  const focus = new THREE.Vector3(0, 0, -0.7);
+  const focus = new THREE.Vector3(0, 0, -1.1);
   const home = new THREE.Vector3();
   const resize = () => {
     camera.aspect = innerWidth / innerHeight;
     // W węższym oknie kamera się cofa, żeby staw mieścił się w kadrze.
-    const distance = 4.25 * Math.max(1, 1.3 / camera.aspect);
+    const distance = 5 * Math.max(1, 1.3 / camera.aspect);
     // W pionie patrzymy bardziej z góry, żeby staw wypełniał kadr.
-    const height = 0.45 + 0.5 * Math.max(0, 1 - camera.aspect);
+    const height = 0.72 + 0.4 * Math.max(0, 1 - camera.aspect);
     home.set(0, height * distance, focus.z + distance);
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
+    water.resize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
   };
   addEventListener('resize', resize);
   resize();
@@ -115,6 +117,7 @@ async function start(): Promise<void> {
     pellets.update(food, time);
     camera.position.set(home.x + Math.sin(time * 0.17) * 0.05, home.y + Math.sin(time * 0.23) * 0.025, home.z);
     camera.lookAt(focus);
+    water.renderReflection(renderer, scene, camera, focus);
     renderer.render(scene, camera);
   });
 

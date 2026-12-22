@@ -18,9 +18,7 @@ export class DuckView {
     model.scale.setScalar(config.scale);
     // Siatka ze szkieletem ma sferę z pozy spoczynkowej, więc nurkowanie mogłoby ją „zgubić”.
     model.traverse((o) => { o.frustumCulled = false; });
-    const shadow = contactShadow();
-    shadow.scale.setScalar(config.scale);
-    this.root.add(model, shadow);
+    this.root.add(model);
     this.mixer = new THREE.AnimationMixer(model);
     for (const name of ANIMATIONS) {
       const clip = THREE.AnimationClip.findByName(clips, config.animations[name]);
@@ -70,24 +68,4 @@ export class DuckView {
     this.actions.swim.timeScale = 1 + brain.speed * 1.5;
     this.mixer.update(dt);
   }
-}
-
-function contactShadow(): THREE.Mesh {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  const g = canvas.getContext('2d')!;
-  const gradient = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gradient.addColorStop(0, 'rgba(0,0,0,0.75)');
-  gradient.addColorStop(0.6, 'rgba(0,0,0,0.35)');
-  gradient.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = gradient;
-  g.fillRect(0, 0, 64, 64);
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.5, 0.8),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false }),
-  );
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = 0.004;
-  mesh.renderOrder = 2;
-  return mesh;
 }
