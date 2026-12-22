@@ -6,10 +6,16 @@
   <title>Karmienie kaczek</title>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #243a2a; }
-    canvas { display: block; touch-action: none; }
+    canvas { display: block; touch-action: none; cursor: none; user-select: none; }
+    #hand { position: fixed; left: -28px; top: -8px; width: 88px; height: 88px; pointer-events: none; }
+    #hand svg { width: 100%; height: 100%; transition: transform .08s; filter: drop-shadow(0 3px 4px rgba(0,0,0,.45)); }
+    #hand.down svg { transform: scale(.85); }
   </style>
 </head>
 <body>
+  <div id="hand" hidden aria-hidden="true">
+    <svg viewBox="0 0 64 64"><path d="M22 6c3 0 5 2 5 5v17l2 .3V22c0-6 9-6 9 0v8l2 .3V26c0-5 8-5 8 0v7l1 .2c0-5 8-5 8 0v12c0 10-7 17-18 17h-6c-6 0-10-3-14-8L9 41c-3-4 3-9 7-5l1 2V11c0-3 2-5 5-5z" fill="#fff6e8" stroke="#5a4632" stroke-width="2.5" stroke-linejoin="round"/></svg>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

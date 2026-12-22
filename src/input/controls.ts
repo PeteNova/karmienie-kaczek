@@ -1,0 +1,123 @@
+// Dotyk, rysik, mysz i klawiatura kończą się tym samym: throwFood(miejsce, ilość).
+import { clampToPond, type Point } from '../game/pond.ts';
+
+export interface ControlsHost {
+  throwFood(place: Point, amount: number): void;
+  /** Punkt na wodzie pod wskazanym miejscem ekranu. */
+  pick(clientX: number, clientY: number): Point;
+  nearDucks(): Point;
+  showTarget(place: Point | null): void;
+}
+
+const SPRINKLE_PIXELS = 36;
+const SPRINKLE_MS = 110;
+const KEY_REPEAT_MS = 350;
+const PALM_SIZE = 90;
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+};
+const IGNORED = new Set(['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'ContextMenu']);
+
+export function setupControls(surface: HTMLElement, hand: HTMLElement, host: ControlsHost): (dt: number) => void {
+  const pointers = new Map<number, { x: number; y: number; time: number }>();
+  const held = new Map<string, number>();
+  const arrows = new Set<string>();
+  let target: Point | null = null;
+  let targetIdle = 0;
+  let penTime = -Infinity;
+
+  const amountFor = (e: PointerEvent) => (e.pointerType === 'pen' ? 1 + Math.round(e.pressure * 6) : 3);
+  const isPalm = (e: PointerEvent) =>
+    e.pointerType === 'touch' && (e.width > PALM_SIZE || e.height > PALM_SIZE || performance.now() - penTime < 500);
+
+  const moveHand = (e: PointerEvent) => {
+    hand.hidden = e.pointerType !== 'mouse';
+    hand.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+  };
+
+  surface.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    moveHand(e);
+    if (e.pointerType === 'pen') penTime = performance.now();
+    if (isPalm(e)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, time: performance.now() });
+    hand.classList.add('down');
+    host.throwFood(host.pick(e.clientX, e.clientY), amountFor(e));
+  });
+  surface.addEventListener('pointermove', (e) => {
+    moveHand(e);
+    if (e.pointerType === 'pen') penTime = performance.now();
+    const last = pointers.get(e.pointerId);
+    if (!last) return;
+    const now = performance.now();
+    if (now - last.time < SPRINKLE_MS || Math.hypot(e.clientX - last.x, e.clientY - last.y) < SPRINKLE_PIXELS) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, time: now });
+    host.throwFood(host.pick(e.clientX, e.clientY), Math.min(2, amountFor(e)));
+  });
+  const release = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    if (!pointers.size) hand.classList.remove('down');
+  };
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+  surface.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  const act = (code: string) => {
+    if (code === 'Space' && target) {
+      host.throwFood(target, 3);
+      targetIdle = 0;
+    } else {
+      host.throwFood(host.nearDucks(), 3);
+    }
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || IGNORED.has(e.key) || /^F\d+$/.test(e.key)) return;
+    e.preventDefault();
+    hand.hidden = true;
+    if (e.code in ARROWS) {
+      if (!target) target = clampToPond(host.nearDucks());
+      arrows.add(e.code);
+      targetIdle = 0;
+      host.showTarget(target);
+      return;
+    }
+    const code = e.code || e.key;
+    if (e.repeat || held.has(code)) return;
+    held.set(code, performance.now());
+    act(code);
+  });
+  window.addEventListener('keyup', (e) => {
+    arrows.delete(e.code);
+    held.delete(e.code || e.key);
+  });
+  window.addEventListener('blur', () => {
+    arrows.clear();
+    held.clear();
+    pointers.clear();
+    hand.classList.remove('down');
+  });
+
+  // Przytrzymany klawisz sypie równym tempem (niezależnie od liczby klawiszy).
+  let lastRepeat = 0;
+  return (dt) => {
+    const now = performance.now();
+    const first = held.entries().next().value;
+    if (first && now - Math.max(first[1], lastRepeat) >= KEY_REPEAT_MS) {
+      lastRepeat = now;
+      act(held.has('Space') ? 'Space' : first[0]);
+    }
+    if (!target) return;
+    for (const code of arrows) {
+      const [dx, dz] = ARROWS[code];
+      target = clampToPond({ x: target.x + dx * 1.4 * dt, z: target.z + dz * 1.4 * dt });
+      host.showTarget(target);
+    }
+    targetIdle = arrows.size ? 0 : targetIdle + dt;
+    if (targetIdle > 8) {
+      target = null;
+      host.showTarget(null);
+    }
+  };
+}

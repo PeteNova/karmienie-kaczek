@@ -5,11 +5,18 @@ postęp: [ROADMAP.md](ROADMAP.md), assety i licencje: [ASSETS.md](ASSETS.md).
 
 ## Uruchomienie
 
-Od etapu 1 (zależności nie są jeszcze zainstalowane):
-
 ```
 npm install
 npm run dev
+```
+
+Testy logiki: `npm test`. Bramka i kl./s (przy działającym serwerze): `node scripts/check.mjs`.
+
+Pliki w `public/assets/` powstają z `art/source/`:
+
+```
+python -I scripts/download_assets.py
+blender --background --factory-startup --python art/blender/make_runtime_textures.py
 ```
 
 ## Struktura

@@ -1,6 +1,7 @@
 # Assety
 
-Stan: **propozycja, nic nie pobrano**. Licencje i rozmiary sprawdzone 2026-12-22.
+Stan: **zatwierdzone i pobrane 2026-12-22** (`python -I scripts/download_assets.py`), poza
+kaczką: Sketchfab wymaga logowania. Licencje i rozmiary sprawdzone 2026-12-22.
 
 ## Model kaczki
 
