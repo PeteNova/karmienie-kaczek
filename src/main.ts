@@ -8,10 +8,15 @@ import { Food } from './game/food.ts';
 import { POND, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
 import { DuckView } from './scene/duck.ts';
-import { loadProps } from './scene/props.ts';
-import { createCloudTexture, createSkyEnvironment, SUN } from './scene/sky.ts';
+import { loadFloating } from './scene/floating.ts';
+import { addDuckLights } from './scene/lights.ts';
+import { createPondWater } from './scene/pond-water.ts';
+import { loadScenery } from './scene/scenery.ts';
+import { createStill, LIVE_LAYER, MIRROR_LAYER } from './scene/still.ts';
+import { castSunShadows } from './scene/sunlight.ts';
+import { loadTerrain } from './scene/terrain.ts';
+import { frameCamera } from './scene/view.ts';
 import { PelletView } from './scene/pellets.ts';
-import { Water } from './scene/water.ts';
 import { setupGuard } from './ui/guard.ts';
 import { setupParentPanel } from './ui/parent-panel.ts';
 import { loadSettings } from './ui/settings.ts';
@@ -21,36 +26,31 @@ async function start(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   // W wydaniu nie czekamy na raport kompilacji shaderów: skraca to start.
   renderer.debug.checkShaderErrors = import.meta.env.DEV;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.setClearColor(0x8fa3b0);
   document.body.prepend(renderer.domElement);
 
-  const [bottom, props, male, female] = await Promise.all([
-    new THREE.TextureLoader().loadAsync('/assets/bottom.jpg'), loadProps(),
-    DuckView.load(DUCKS.male), DuckView.load(DUCKS.female),
+  const [terrain, scenery, male, female] = await Promise.all([
+    loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.female),
   ]);
-  bottom.colorSpace = THREE.SRGBColorSpace;
-  bottom.anisotropy = 4;
-  bottom.wrapS = bottom.wrapT = THREE.MirroredRepeatWrapping;
-  const clouds = createCloudTexture();
   const scene = new THREE.Scene();
-  scene.environment = createSkyEnvironment(renderer, clouds);
+  scene.add(terrain, scenery.root);
+  // Cienie i nieruchomy obraz powstają raz, zanim na wodzie pojawi się coś ruchomego.
+  castSunShadows(renderer, scene);
+  const still = createStill(renderer, scene);
+  const water = createPondWater(renderer, scene, still);
+  const floating = await loadFloating((at) => water.ripple(at, 0.45));
+  addDuckLights(scene);
 
-  const sun = new THREE.DirectionalLight(0xfff1dc, 1.6);
-  sun.position.copy(SUN);
-  sun.layers.enableAll();
-  scene.add(sun);
-
-  const water = new Water(bottom, clouds);
   const pellets = new PelletView();
   const flock = new Flock();
-  // Kolejność jak w Flock: trzy kaczory i dwie samice, każda trochę inna.
+  // Kolejność jak w Flock: cztery kaczory i dwie samice, każda trochę inna.
   const ducks = [
-    male({ size: 1, tint: [1, 1, 1] }),
-    female({ size: 0.98, tint: [1.15, 1.1, 1.05] }),
-    male({ size: 0.94, tint: [1.25, 1.2, 1.15] }),
-    female({ size: 0.9, tint: [1.45, 1.3, 1.1] }),
-    male({ size: 1.06, tint: [0.85, 0.82, 0.8] }),
+    male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 1.7 }),
+    female({ size: 0.98, tint: [1.1, 1.06, 1.02] }),
+    male({ size: 0.94, tint: [1.6, 1.58, 1.55], vivid: 1.7 }),
+    female({ size: 0.92, tint: [1.22, 1.14, 1.02] }),
+    male({ size: 1.04, tint: [1.3, 1.28, 1.26], vivid: 1.7 }),
+    male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 1.7 }),
   ];
   const food = new Food();
   const marker = new THREE.Mesh(
@@ -60,25 +60,26 @@ async function start(): Promise<void> {
   marker.rotation.x = -Math.PI / 2;
   marker.visible = false;
   marker.renderOrder = 3;
-  scene.add(props, water.mesh, ...ducks.map((d) => d.root), pellets.mesh, marker);
-  // Warstwa 1 odbija się w wodzie.
-  for (const root of [props, ...ducks.map((d) => d.root)]) root.traverse((o) => o.layers.enable(1));
+  scene.add(water.mesh, floating.mesh, ...ducks.map((d) => d.root), pellets.mesh, marker);
+  for (const o of [pellets.mesh, marker]) o.layers.set(LIVE_LAYER);
+  pellets.mesh.layers.enable(MIRROR_LAYER);
+  for (const duck of ducks) {
+    duck.root.traverse((o) => {
+      o.layers.set(LIVE_LAYER);
+      o.layers.enable(MIRROR_LAYER);
+    });
+  }
 
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-  const focus = new THREE.Vector3(0, 0, -1.1);
-  const home = new THREE.Vector3();
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);
   const resize = () => {
-    camera.aspect = innerWidth / innerHeight;
-    // W węższym oknie kamera się cofa, żeby staw mieścił się w kadrze.
-    const distance = 5 * Math.max(1, 1.3 / camera.aspect);
-    // W pionie patrzymy bardziej z góry, żeby staw wypełniał kadr.
-    const height = 0.72 + 0.4 * Math.max(0, 1 - camera.aspect);
-    home.set(0, height * distance, focus.z + distance);
-    camera.updateProjectionMatrix();
     // Limit pikseli: na dużych ekranach słaba karta nie nadąża z shaderem wody.
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(quality.current.maxPixels / (innerWidth * innerHeight))));
     renderer.setSize(innerWidth, innerHeight);
-    water.resize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+    frameCamera(camera, innerWidth / innerHeight);
+    // W węższym oknie staw do pływania jest węższy, żeby kaczki nie wychodziły poza kadr.
+    POND.rx = Math.min(2.8, Math.max(2.2, (2.8 * camera.aspect) / 1.6));
+    still.refresh(camera);
+    water.refresh(camera);
   };
   addEventListener('resize', resize);
   resize();
@@ -97,6 +98,7 @@ async function start(): Promise<void> {
   const sound = new Sound();
   const demo = new Demo();
   const applySettings = () => {
+    if (quality.setMode(settings.graphics)) resize();
     sound.settings(settings.volume, settings.ambient);
     const count = Math.min(settings.ducks, quality.current.maxDucks);
     if (count !== flock.ducks.length) flock.setCount(count);
@@ -149,9 +151,15 @@ async function start(): Promise<void> {
       applySettings();
       resize();
     }
+    if (panel.open()) {
+      const { width, height } = renderer.domElement;
+      panel.showFps(`${Math.round(quality.fps)} kl./s, obraz ${width}×${height}`);
+    }
     time += dt;
     frames++;
     water.update(time);
+    floating.update(time);
+    scenery.update(time);
     updateControls(dt);
     if (demo.update(dt) && settings.demo && !panel.open()) food.throwFood(demoPlace(), 2);
     food.update(dt, splash);
@@ -172,10 +180,9 @@ async function start(): Promise<void> {
     });
     water.setDucks(flock.ducks);
     pellets.update(food, time);
-    camera.position.set(home.x + Math.sin(time * 0.17) * 0.05, home.y + Math.sin(time * 0.23) * 0.025, home.z);
-    camera.lookAt(focus);
-    if (frames % quality.current.reflectionEvery === 0) water.renderReflection(renderer, scene, camera, focus);
-    renderer.render(scene, camera);
+    // Odbicie kaczek najwyżej co drugą klatkę: różnicy nie widać, a słaba karta zyskuje.
+    if (frames % Math.max(2, quality.current.reflectionEvery) === 0) water.reflectDucks();
+    still.render(camera);
     // Znacznik dla testu wersji produkcyjnej.
     if (frames === 10) document.documentElement.dataset.ready = '1';
   });

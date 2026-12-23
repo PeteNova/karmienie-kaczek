@@ -255,7 +255,11 @@ def preview(rig_obj, folder, kind):
 
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+# -- --only male buduje jeden model i nie rusza pozostałych.
+only = argv[argv.index("--only") + 1] if "--only" in argv else None
 for kind, spec in DUCKS.items():
+    if only and kind != only:
+        continue
     duck = load(spec)
     rig_obj = rig(duck, spec)
     animate(rig_obj)

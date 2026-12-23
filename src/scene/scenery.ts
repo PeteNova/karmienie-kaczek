@@ -1,0 +1,293 @@
+// Kamienie, głazy, gałęzie i trawa jako instancje; układ z art/blender/build_props.py.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { GRADE_GLSL } from './grade.ts';
+import { seeded } from './random.ts';
+import { createCloudTexture } from './sky.ts';
+import { LIVE_LAYER } from './still.ts';
+import { SUN_GLSL, sunUniforms } from './sunlight.ts';
+import { WET_GLSL, waterUniforms } from './wet.ts';
+
+/** Liczby na instancję: położenie 3, obrót 4, skala 3, kolor 3. */
+const STRIDE = 13;
+
+const VERTEX_HEAD = /* glsl */ `
+  varying vec3 vColor;
+  varying vec3 vNormalW;
+  varying vec3 vLocal;
+  varying vec3 vWorld;
+  varying vec2 vUv2;
+  varying float vSeed;
+  uniform float uTime;`;
+const vertex = (move = '', end = '', head = '') => /* glsl */ `${VERTEX_HEAD}
+  ${head}
+  void main() {
+    vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    ${move}
+    vLocal = position;
+    vWorld = world.xyz;
+    vNormalW = mat3(instanceMatrix) * normal;
+    vUv2 = uv;
+    vColor = instanceColor;
+    vSeed = fract(dot(instanceMatrix[3].xz, vec2(12.71, 31.17)));
+    #ifdef USE_COLOR
+      vColor *= color.rgb;
+    #endif
+    ${end}
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }`;
+const FRAGMENT_HEAD = /* glsl */ `
+  uniform sampler2D uMap;
+  varying vec3 vColor;
+  varying vec3 vNormalW;
+  varying vec3 vLocal;
+  varying vec3 vWorld;
+  varying vec2 vUv2;
+  varying float vSeed;
+  ${GRADE_GLSL}
+${SUN_GLSL}
+${WET_GLSL}`;
+const END = /* glsl */ `
+    #include <colorspace_fragment>`;
+
+function createMaterials(grain: THREE.Texture) {
+  const uniforms = (map: THREE.Texture) => ({ uMap: { value: map }, ...sunUniforms, ...waterUniforms, uTime: time });
+  const time = { value: 0 };
+  const stone = new THREE.ShaderMaterial({
+    uniforms: uniforms(grain),
+    vertexShader: vertex(),
+    fragmentShader: `${FRAGMENT_HEAD}
+      void main() {
+        vec3 n = normalize(vNormalW);
+        // Każdy kamień ma własny wycinek szumu i własny rodzaj rysunku.
+        float kind = fract(vSeed * 7.13);
+        vec2 p = vLocal.xz * 0.5 + vec2(vSeed, vSeed * 3.7) + vLocal.y * 0.45;
+        p = mat2(0.8, 0.6, -0.6, 0.8) * p;
+        float soft = texture2D(uMap, p).r - 0.5, fine = texture2D(uMap, p * 0.45 + 0.3).g - 0.5;
+        vec3 color = vColor * (1.0 + soft * 0.9 + fine * 0.5);
+        // Granit: jasne i ciemne ziarna.
+        float speck = texture2D(uMap, p * 1.1).g - 0.5;
+        color *= 1.0 + speck * (kind < 0.35 ? 1.5 : 0.4);
+        // Nieliczne kamienie mają jasną, nierówną żyłkę.
+        if (kind > 0.93) {
+          float angle = vSeed * 40.0;
+          float band = dot(vLocal.xz, vec2(cos(angle), sin(angle))) + vLocal.y * 0.8 + soft * 0.6;
+          color = mix(color, vec3(0.3, 0.28, 0.23), smoothstep(0.03, 0.0, abs(band - 0.12 + vSeed * 0.2)) * (0.45 + fine));
+        }
+        // Rdzawe zacieki i zaschnięty muł, najwięcej przy ziemi.
+        color = mix(color, color * vec3(1.35, 0.92, 0.6), smoothstep(0.02, 0.2, soft + kind * 0.1 - 0.04) * 0.6);
+        float dirt = smoothstep(0.06, -0.06, vLocal.y + soft * 0.3 + fine * 0.1);
+        color = mix(color, vec3(0.105, 0.07, 0.042) * (1.0 + fine), dirt * 0.65);
+        // Nierówna powierzchnia załamuje światło.
+        n = normalize(n + vec3(soft, 0.0, fine) * 0.45);
+        float open = smoothstep(-0.075, 0.1, vLocal.y);
+        float sun = sunlit(vWorld + normalize(vNormalW) * 0.012);
+        float h = aboveWater(vWorld);
+        vec3 light = daylight(n, sun, mix(0.35, 1.0, open));
+        gl_FragColor = vec4(grade(wetColor(color, h) * light + wetGloss(vWorld, n, h, sun), vWorld.z), 1.0);${END}
+      }`,
+  });
+  const textured = (map: THREE.Texture, baked: number, tone: number) => new THREE.ShaderMaterial({
+    uniforms: uniforms(map),
+    vertexShader: vertex(),
+    fragmentShader: `${FRAGMENT_HEAD}
+      void main() {
+        vec3 color = texture2D(uMap, vUv2).rgb * vColor * ${tone.toFixed(2)};
+        // Tekstury z Tripo mają już część światła ze zdjęcia.
+        vec3 n = normalize(vNormalW);
+        float sun = sunlit(vWorld + n * 0.012);
+        float h = aboveWater(vWorld);
+        vec3 light = mix(daylight(n, sun, 1.0), vec3(0.8), ${baked.toFixed(2)});
+        color = wetColor(color, h) * light * mix(0.5, 1.0, smoothstep(0.02, 0.16, vLocal.y));
+        gl_FragColor = vec4(grade(color + wetGloss(vWorld, n, h, sun), 0.0), 1.0);${END}
+      }`,
+  });
+  const grass = new THREE.ShaderMaterial({
+    uniforms: uniforms(grain),
+    vertexColors: true,
+    side: THREE.DoubleSide,
+    vertexShader: vertex(/* glsl */ `
+      float k = max(position.y, 0.0);
+      world.x += k * k * 0.035 * sin(uTime * 1.1 + world.x * 0.9 + world.z * 0.6);
+      world.z += k * k * 0.02 * sin(uTime * 0.8 + world.x * 0.5);`,
+      'vSun = sunlit(world.xyz + uSun * 0.03);', `varying float vSun;\n${SUN_GLSL}`),
+    fragmentShader: `${FRAGMENT_HEAD}
+      varying float vSun;
+      void main() {
+        // Źdźbła prześwitują, więc od słońca świecą z obu stron.
+        float facing = abs(dot(normalize(vNormalW), uSun));
+        vec3 light = vec3(0.36, 0.38, 0.38) + vec3(1.0, 0.86, 0.6) * (0.35 + 1.1 * facing) * vSun;
+        gl_FragColor = vec4(grade(vColor * light, 0.0), 1.0);${END}
+      }`,
+  });
+  /** Liście i rośliny z kształtem wyciętym w teksturze; prześwitują pod słońce. */
+  const leaf = (map: THREE.Texture) => new THREE.ShaderMaterial({
+    uniforms: uniforms(map),
+    side: THREE.DoubleSide,
+    vertexShader: vertex(),
+    fragmentShader: `${FRAGMENT_HEAD}
+      void main() {
+        vec4 texel = texture2D(uMap, vUv2);
+        if (texel.a < 0.5) discard;
+        vec3 n = normalize(vNormalW);
+        gl_FragColor = vec4(grade(texel.rgb * vColor * daylight(n.y < 0.0 ? -n : n, sunlit(vWorld + vec3(0.0, 0.012, 0.0)), 0.9), 0.0), 1.0);${END}
+      }`,
+  });
+  /** Głazy: kolor z modelu, ziarno i pęknięcia nałożone z trzech stron, nalot u góry, mokry dół. */
+  const boulder = (map: THREE.Texture, detail: THREE.Texture, normal: THREE.Texture) => new THREE.ShaderMaterial({
+    uniforms: { ...uniforms(map), uDetail: { value: detail }, uNormal: { value: normal } },
+    vertexColors: true,
+    vertexShader: vertex(),
+    fragmentShader: `${FRAGMENT_HEAD}
+      uniform sampler2D uDetail, uNormal;
+      void main() {
+        vec3 n = normalize(vNormalW);
+        vec3 w = pow(abs(n), vec3(4.0));
+        w /= w.x + w.y + w.z;
+        vec3 p = vWorld * 1.25 + vSeed * 7.0;
+        float grain = dot(texture2D(uDetail, p.zy).rgb * w.x + texture2D(uDetail, p.xz).rgb * w.y + texture2D(uDetail, p.xy).rgb * w.z, vec3(0.333));
+        vec2 bx = texture2D(uNormal, p.zy).xy * 2.0 - 1.0, by = texture2D(uNormal, p.xz).xy * 2.0 - 1.0, bz = texture2D(uNormal, p.xy).xy * 2.0 - 1.0;
+        vec3 bumped = normalize(n + (vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, by.y) * w.y + vec3(bz, 0.0) * w.z) * 1.1);
+        // Szary kamień z resztką beżu ze zdjęcia; jasne i ciemne ziarna oraz pęknięcia ze skanu skały.
+        vec3 color = texture2D(uMap, vUv2).rgb;
+        color = mix(color, vec3(dot(color, vec3(0.3, 0.59, 0.11))), 0.55);
+        color *= (0.3 + grain * 3.6) * vColor * vec3(1.02, 0.97, 0.9);
+        float patchy = texture2D(uDetail, p.xz * 0.23 + p.y * 0.17).g;
+        float green = smoothstep(0.65, 1.05, n.y + (patchy - 0.2) * 1.6);
+        color = mix(color, color * vec3(0.78, 0.9, 0.5), green * 0.6);
+        // Wilgotny, ciemny dół z nierówną granicą i lekkim połyskiem.
+        float edge = vLocal.y + (patchy - 0.22) * 0.25 + (grain - 0.2) * 0.08;
+        float wet = 1.0 - smoothstep(0.15, 0.28, edge);
+        color = mix(color, color * vec3(0.3, 0.29, 0.22), wet);
+        float sun = sunlit(vWorld + n * 0.014);
+        float h = aboveWater(vWorld) - (patchy - 0.22) * 0.06;
+        color = wetColor(color, h);
+        vec3 light = daylight(bumped, sun, mix(0.4, 1.0, smoothstep(0.0, 0.2, vLocal.y)));
+        vec3 view = normalize(cameraPosition - vWorld);
+        float gloss = pow(max(dot(reflect(-uSun, bumped), view), 0.0), 18.0) * sun * (0.015 + wet * 0.12);
+        gl_FragColor = vec4(grade(color * light + gloss + wetGloss(vWorld, bumped, h, sun), vWorld.z), 1.0);${END}
+      }`,
+  });
+  const moss = new THREE.ShaderMaterial({
+    uniforms: uniforms(grain),
+    vertexColors: true,
+    side: THREE.DoubleSide,
+    vertexShader: vertex(),
+    fragmentShader: `${FRAGMENT_HEAD}
+      void main() {
+        // Na prawym przednim głazie mech zostaje tylko w paru rzadkich płatkach.
+        if (vWorld.x > 0.0 && vWorld.z > -3.0 && (sin(vWorld.x * 13.0 + sin(vWorld.z * 9.0) * 2.0) + sin(vWorld.z * 15.0 + vWorld.x * 6.0) < 1.25
+            || fract(sin(dot(floor(vWorld.xz * 140.0), vec2(12.9898, 78.233))) * 43758.5453) < 0.45)) discard;
+        // Miękki: światło zawija się dookoła listków.
+        float sun = sunlit(vWorld + uSun * 0.02);
+        vec3 light = vec3(0.4, 0.42, 0.4) + vec3(1.02, 0.89, 0.69) * (0.35 + 0.9 * max(dot(normalize(vNormalW), uSun), 0.0)) * sun;
+        gl_FragColor = vec4(grade(vColor * light, vWorld.z), 1.0);${END}
+      }`,
+  });
+  return { stone, textured, grass, leaf, boulder, moss, time };
+}
+
+/** Kompresja zapisuje wierzchołki w innej skali; shadery liczą plamki i cień przy ziemi w skali modelu. */
+function restoreScale(source: THREE.Mesh): void {
+  const packed = source.geometry.getAttribute('position');
+  const values = new Float32Array(packed.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < packed.count; i++) v.fromBufferAttribute(packed, i).applyMatrix4(source.matrixWorld).toArray(values, i * 3);
+  source.geometry.setAttribute('position', new THREE.BufferAttribute(values, 3));
+}
+
+/** Szum kamieni: R - miękkie plamy, G - nieregularne ziarno bez kratki. */
+function createStoneNoise(size = 256): THREE.DataTexture {
+  const texture = createCloudTexture(size);
+  const data = texture.image.data as Uint8Array;
+  const random = seeded(20261223);
+  const raw = Float32Array.from({ length: size * size }, () => random() - 0.5);
+  const at = (x: number, y: number) => raw[((y + size) % size) * size + ((x + size) % size)]!;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let v = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) v += at(x + i, y + j) / ((1 + Math.abs(i)) * (1 + Math.abs(j)));
+      data[(y * size + x) * 4 + 1] = Math.max(0, Math.min(255, 128 + v * 90));
+    }
+  }
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export interface Scenery {
+  root: THREE.Group;
+  update(time: number): void;
+}
+
+export async function loadScenery(): Promise<Scenery> {
+  const textures = new THREE.TextureLoader();
+  const [gltf, placement, leaves, rock, rockNormal] = await Promise.all([
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/v2/props.glb'),
+    fetch('/assets/v2/placement.json').then((r) => r.json() as Promise<Record<string, number[]>>),
+    textures.loadAsync('/assets/v2/leaves.webp'),
+    textures.loadAsync('/assets/v2/rock.webp'),
+    textures.loadAsync('/assets/v2/rock_nor.webp'),
+  ]);
+  const materials = createMaterials(createStoneNoise());
+  leaves.flipY = false;
+  leaves.colorSpace = THREE.SRGBColorSpace;
+  const leaf = materials.leaf(leaves);
+  for (const t of [rock, rockNormal]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+  }
+  rock.colorSpace = THREE.SRGBColorSpace;
+  const shared = new Map<THREE.Texture, THREE.ShaderMaterial>();
+  const root = new THREE.Group();
+  gltf.scene.updateMatrixWorld(true);
+  const position = new THREE.Vector3();
+  const rotation = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  const matrix = new THREE.Matrix4();
+  gltf.scene.traverse((source) => {
+    if (!(source instanceof THREE.Mesh)) return;
+    // Mech ma to samo ułożenie co głaz, na którym rośnie.
+    const rows = placement[source.name.replace(/^moss_/, '')];
+    if (!rows) return;
+    let material = source.name.startsWith('tuft') ? materials.grass : source.name.startsWith('leaf') ? leaf : materials.stone;
+    const map = (source.material as THREE.MeshStandardMaterial).map;
+    if (source.name.startsWith('moss')) material = materials.moss;
+    if (map && /^(boulder|grey)/.test(source.name)) {
+      material = shared.get(map) ?? materials.boulder(map, rock, rockNormal);
+      shared.set(map, material);
+    } else if (map) {
+      material = shared.get(map) ?? (/^(fern|weed)/.test(source.name) ? materials.leaf(map)
+        : /^(branch|stump|log)/.test(source.name) ? materials.textured(map, 0.12, 1.1) : materials.textured(map, 0.12, 0.85));
+      shared.set(map, material);
+    }
+    restoreScale(source);
+    // Trawa w głębi stoi (rysowana raz), kołysze się tylko ta bliżej kamery.
+    const groups = material === materials.grass
+      ? [rows.filter((_, i) => rows[i - (i % STRIDE) + 2]! > -10), rows.filter((_, i) => rows[i - (i % STRIDE) + 2]! <= -10)]
+      : [rows];
+    groups.forEach((group, far) => {
+      if (group.length) add(source, material, group, material === materials.grass && !far);
+    });
+  });
+  function add(source: THREE.Mesh, material: THREE.ShaderMaterial, rows: number[], moves: boolean): void {
+    const count = rows.length / STRIDE;
+    const mesh = new THREE.InstancedMesh(source.geometry, material, count);
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const r = rows.slice(i * STRIDE, (i + 1) * STRIDE);
+      position.fromArray(r, 0);
+      rotation.fromArray(r, 3);
+      scale.fromArray(r, 7);
+      mesh.setMatrixAt(i, matrix.compose(position, rotation, scale));
+      colors.set(r.slice(10), i * 3);
+    }
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+    mesh.name = source.name;
+    mesh.frustumCulled = false;
+    // Trawa się kołysze, reszta stoi.
+    if (moves) mesh.layers.set(LIVE_LAYER);
+    root.add(mesh);
+  }
+  return { root, update: (time) => { materials.time.value = time; } };
+}

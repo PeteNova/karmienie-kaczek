@@ -1,12 +1,15 @@
+import { GRAPHICS, type Graphics } from '../game/quality.ts';
+
 export interface Settings {
   volume: number;
   ambient: boolean;
   ducks: number;
   demo: boolean;
   fullscreen: boolean;
+  graphics: Graphics;
 }
 
-export const DEFAULTS: Settings = { volume: 0.7, ambient: true, ducks: 5, demo: true, fullscreen: true };
+export const DEFAULTS: Settings = { volume: 0.7, ambient: true, ducks: 6, demo: true, fullscreen: true, graphics: 'auto30' };
 const KEY = 'kaczki-ustawienia';
 
 /** Przyjmuje dowolne dane (stare lub uszkodzone) i zwraca poprawne ustawienia. */
@@ -18,9 +21,10 @@ export function sanitize(data: unknown): Settings {
   return {
     volume: number(d.volume, 0, 1, DEFAULTS.volume),
     ambient: flag(d.ambient, DEFAULTS.ambient),
-    ducks: Math.round(number(d.ducks, 1, 5, DEFAULTS.ducks)),
+    ducks: Math.round(number(d.ducks, 1, 6, DEFAULTS.ducks)),
     demo: flag(d.demo, DEFAULTS.demo),
     fullscreen: flag(d.fullscreen, DEFAULTS.fullscreen),
+    graphics: GRAPHICS.find((g) => g === d.graphics) ?? DEFAULTS.graphics,
   };
 }
 

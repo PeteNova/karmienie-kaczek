@@ -3,3 +3,6 @@ dist/
 art/source/
 *.blend1
 shots/
+__pycache__/
+art/v2/*.blend*
+art/v2/*.npz

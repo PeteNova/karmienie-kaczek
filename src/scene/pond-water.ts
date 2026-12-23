@@ -1,0 +1,392 @@
+// Woda wersji 2: tafla na y = 0, przez którą widać zapamiętany obraz dna (załamanie, głębia barwy,
+// refleksy) i w której odbija się brzeg (rysowany raz lustrzaną kamerą) oraz jesienne drzewa i niebo.
+import * as THREE from 'three';
+import type { Point } from '../game/pond.ts';
+import { seeded } from './random.ts';
+import { createCloudTexture } from './sky.ts';
+import { LIVE_LAYER, MIRROR_LAYER, type Still } from './still.ts';
+import { SUN_GLSL, sunUniforms } from './sunlight.ts';
+
+const RIPPLES = 20;
+const DUCK_SLOTS = 6;
+
+function dataTexture(size: number, pixel: (x: number, y: number) => [number, number]): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const [r, g] = pixel(x, y);
+      data.set([r, g, 0, 255], (y * size + x) * 4);
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Nachylenia fal (R, G) z bezszwowego szumu. */
+function createSlopes(size = 256): THREE.DataTexture {
+  const noise = createCloudTexture(size);
+  const heights = noise.image.data as Uint8Array;
+  const at = (x: number, y: number) => heights[(((y + size) % size) * size + ((x + size) % size)) * 4]!;
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(128 + v * 14)));
+  const texture = dataTexture(size, (x, y) => [clamp(at(x + 2, y) - at(x - 2, y)), clamp(at(x, y + 2) - at(x, y - 2))]);
+  noise.dispose();
+  return texture;
+}
+
+/** Siatka jasnych linii (refleksy na dnie): granice komórek rozrzuconych punktów. */
+function createCaustics(size = 256, cells = 7): THREE.DataTexture {
+  const random = seeded(20261224);
+  const points = Array.from({ length: cells * cells }, () => [random(), random()] as const);
+  return dataTexture(size, (x, y) => {
+    const px = (x / size) * cells;
+    const py = (y / size) * cells;
+    let near = 9;
+    let next = 9;
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        const cx = Math.floor(px) + i;
+        const cy = Math.floor(py) + j;
+        const p = points[((cy + cells) % cells) * cells + ((cx + cells) % cells)]!;
+        const d = Math.hypot(cx + p[0] - px, cy + p[1] - py);
+        if (d < near) [near, next] = [d, near];
+        else if (d < next) next = d;
+      }
+    }
+    return [Math.round(255 * Math.max(0, 1 - (next - near) * 3.2) ** 2), 0];
+  });
+}
+
+/** Zakres panoramy: tangensy kierunku w bok (x / -z) i w górę (y / -z) odbitego promienia. */
+const PANORAMA = { u: 1.7, v: 1.7 };
+
+/** Niebo z chmurami i jesienne drzewa drugiego brzegu, narysowane raz do tekstury. */
+function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const clouds = createCloudTexture(256);
+  const target = new THREE.WebGLRenderTarget(1024, 512, { type: THREE.HalfFloatType });
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uNoise: { value: clouds } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uNoise;
+      varying vec2 vUv;
+      float n(vec2 p) { return textureLod(uNoise, p, 0.0).r; }
+      // Jedna korona: owal o środku w kierunku c, połowie szerokości w i wysokości h; hue to jej barwa (0..1).
+      void tree(inout float crown, inout float tint, vec2 at, float ragged, float c, float w, float h, float hue) {
+        vec2 p = vec2((at.x - c + ragged * w * 0.8) / w, max(at.y - h * 0.45, 0.0) / (h * 0.55 + ragged * 0.2));
+        float cover = 1.0 - smoothstep(0.7, 1.15, length(p));
+        if (cover > 0.3) tint = hue;
+        crown = max(crown, cover);
+      }
+      void main() {
+        float u = (vUv.x * 2.0 - 1.0) * ${PANORAMA.u.toFixed(1)};
+        float v = vUv.y * ${PANORAMA.v.toFixed(1)};
+        vec3 sky = mix(vec3(0.5, 0.63, 0.82), vec3(0.13, 0.24, 0.45), smoothstep(0.0, 0.9, v));
+        float cloud = smoothstep(0.46, 0.66, n(vec2(u * 0.5, v * 1.9) + 0.21) * 0.65 + n(vec2(u * 1.6, v * 5.0)) * 0.35);
+        vec3 color = mix(sky, vec3(0.82, 0.76, 0.68), cloud * 0.85);
+        // Korony: szereg drzew różnej wielkości; dalsze i mniejsze odbijają się krócej. Środek otwarty na niebo.
+        float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.75 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.3;
+        float crown = (1.0 - smoothstep(0.08, 0.18, v - ragged * 0.3)) * smoothstep(0.1, 0.24, abs(u) + ragged * 0.15);
+        float tint = 0.45;
+        vec2 at = vec2(u, v);
+        tree(crown, tint, at, ragged, -1.30, 0.168, 0.71, 0.35);
+        tree(crown, tint, at, ragged, -1.02, 0.049, 0.26, 0.80);
+        tree(crown, tint, at, ragged, -0.66, 0.250, 0.90, 0.55);
+        tree(crown, tint, at, ragged, -0.34, 0.028, 0.14, 0.40);
+        tree(crown, tint, at, ragged, -0.24, 0.063, 0.33, 0.65);
+        tree(crown, tint, at, ragged, -0.10, 0.017, 0.08, 0.10);
+        tree(crown, tint, at, ragged, 0.12, 0.021, 0.10, 0.75);
+        tree(crown, tint, at, ragged, 0.21, 0.035, 0.19, 0.30);
+        tree(crown, tint, at, ragged, 0.36, 0.077, 0.39, 0.60);
+        tree(crown, tint, at, ragged, 0.51, 0.025, 0.13, 0.95);
+        tree(crown, tint, at, ragged, 0.62, 0.042, 0.22, 0.15);
+        tree(crown, tint, at, ragged, 0.84, 0.133, 0.61, 0.45);
+        tree(crown, tint, at, ragged, 1.09, 0.042, 0.20, 0.85);
+        tree(crown, tint, at, ragged, 1.32, 0.147, 0.68, 0.25);
+        float leaf = n(vec2(u * 9.0, v * 6.0)), tone = n(vec2(u * 1.7, v * 1.3) + 0.63);
+        // Barwy jak opadłe liście: rdza, miedź i ciepły brąz, gdzieniegdzie bursztyn.
+        float shade = tint + (tone - 0.5) * 1.2;
+        vec3 foliage = mix(vec3(0.17, 0.065, 0.018), vec3(0.36, 0.085, 0.015), smoothstep(0.1, 0.4, shade));
+        foliage = mix(foliage, vec3(0.5, 0.19, 0.025), smoothstep(0.4, 0.65, shade));
+        foliage = mix(foliage, vec3(0.6, 0.31, 0.045), smoothstep(0.75, 1.0, shade));
+        foliage *= 0.25 + 1.7 * smoothstep(0.3, 0.7, leaf);
+        color = mix(color, foliage, crown * smoothstep(0.24, 0.4, leaf + crown * 0.25));
+        // Pnie i gałęzie: cienkie ciemne kreski.
+        float bend = u + (n(vec2(u * 0.7, v * 0.9)) - 0.5) * 0.16;
+        float trunk = smoothstep(0.66, 0.74, n(vec2(bend * 6.5, v * 0.16))) * (1.0 - smoothstep(0.55, 1.25, v)) * max(crown, smoothstep(0.25, 0.5, abs(u)));
+        color = mix(color, vec3(0.055, 0.035, 0.02), trunk * 0.8);
+        gl_FragColor = vec4(color, 1.0);
+      }`,
+  });
+  const scene = new THREE.Scene();
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  scene.add(quad);
+  renderer.setRenderTarget(target);
+  renderer.render(scene, new THREE.Camera());
+  renderer.setRenderTarget(null);
+  quad.geometry.dispose();
+  material.dispose();
+  clouds.dispose();
+  return target.texture;
+}
+
+export interface PondWater {
+  mesh: THREE.Mesh;
+  /** Po zmianie rozmiaru okna albo kamery, po still.refresh(). Odbicie brzegu rysuje się tylko tutaj. */
+  refresh(camera: THREE.PerspectiveCamera): void;
+  /** Krąg na wodzie (dziób, karma). */
+  /** Odświeża odbicie kaczek; wołać po przesunięciu stada, przed rysowaniem klatki. */
+  reflectDucks(): void;
+  /** Położenie kaczek, pod którymi ciemnieje dno. */
+  setDucks(ducks: readonly { position: Point; heading: number; speed: number }[]): void;
+  ripple(p: Point, strength: number): void;
+  update(time: number): void;
+}
+
+export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still): PondWater {
+  const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
+  const move = new Array<number>(DUCK_SLOTS).fill(0);
+  const ripples = Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0));
+  let next = 0;
+  const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const mirror = new THREE.PerspectiveCamera();
+  mirror.layers.enableAll();
+  const uniforms = {
+    ...sunUniforms,
+    uTime: { value: 0 },
+    uColor: { value: still.target.texture },
+    uDepth: { value: still.target.depthTexture },
+    uSize: { value: new THREE.Vector2(1, 1) },
+    uInverse: { value: new THREE.Matrix4() },
+    uViewProjection: { value: new THREE.Matrix4() },
+    uMirror: { value: reflection.texture },
+    uLive: { value: live.texture },
+    uMirrorMatrix: { value: new THREE.Matrix4() },
+    uPanorama: { value: createPanorama(renderer) },
+    uSlopes: { value: createSlopes() },
+    uCaustics: { value: createCaustics() },
+    uRipples: { value: ripples },
+    uDucks: { value: ducks },
+    uMove: { value: move },
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    defines: { RIPPLES, DUCK_SLOTS },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform sampler2D uColor, uMirror, uLive, uPanorama, uSlopes, uCaustics;
+      uniform highp sampler2D uDepth;
+      uniform vec2 uSize;
+      uniform mat4 uInverse, uViewProjection, uMirrorMatrix;
+      uniform vec4 uRipples[RIPPLES];
+      uniform vec4 uDucks[DUCK_SLOTS]; // xz oraz kierunek dziobem
+      uniform float uMove[DUCK_SLOTS]; // 0 = stoi, 1 = płynie
+      varying vec3 vWorld;
+      ${SUN_GLSL}
+
+      /** Punkt dna widoczny w danym miejscu zapamiętanego obrazu. */
+      vec3 bedAt(vec2 uv) {
+        float depth = texture2D(uDepth, uv).r;
+        vec4 p = uInverse * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+        return p.xyz / p.w;
+      }
+
+      void main() {
+        vec2 p = vWorld.xz;
+        // Drobne, łagodne fale płynące w różne strony.
+        vec2 slope = (texture2D(uSlopes, p * 0.23 + uTime * vec2(0.012, 0.007)).rg - 0.502) * 0.05
+                   + (texture2D(uSlopes, mat2(0.6, 0.8, -0.8, 0.6) * p * 0.61 - uTime * vec2(0.021, 0.016)).rg - 0.502) * 0.035;
+        for (int i = 0; i < RIPPLES; i++) {
+          vec4 r = uRipples[i];
+          float age = uTime - r.z;
+          if (age < 0.0 || age > 2.5) continue;
+          vec2 d = p - r.xy;
+          float dist = length(d);
+          float front = dist - age * 0.55;
+          if (abs(front) > 0.3) continue;
+          float envelope = exp(-front * front * 60.0) * (1.0 - age / 2.5) * r.w;
+          slope += d / max(dist, 0.001) * sin(front * 26.0) * envelope * 0.16;
+        }
+        // Drobne kręgi tuż przy kadłubie (jak na scene_2.jpeg). U płynącej kaczki gęstnieją i rosną przed
+        // dziobem, a z tyłu prawie znikają.
+        float wave = 0.0;
+        for (int i = 0; i < DUCK_SLOTS; i++) {
+          vec2 d = p - uDucks[i].xy;
+          if (dot(d, d) > 1.0) continue;
+          vec2 own = vec2(dot(d, uDucks[i].zw) * 0.6, dot(d, vec2(-uDucks[i].w, uDucks[i].z)));
+          float dist = length(own);
+          float front = own.x / max(dist, 0.001);
+          float envelope = smoothstep(0.22, 0.3, dist) * (1.0 - smoothstep(0.38, 0.68, dist));
+          envelope *= mix(1.0, 1.3 * smoothstep(-0.6, 0.8, front), uMove[i]);
+          float ring = sin(dist * 58.0 * (1.0 + 0.2 * uMove[i] * front) - uTime * 7.0 + float(i) * 2.0) * envelope;
+          slope += d / max(length(d), 0.001) * ring * 0.055;
+          wave += ring;
+        }
+        vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+        vec3 view = normalize(cameraPosition - vWorld);
+        vec2 uv = gl_FragCoord.xy / uSize;
+
+        // Załamanie: oglądamy dno przesunięte według fali, na płyciźnie prawie wcale.
+        vec3 bed = bedAt(uv);
+        float deep = clamp(-bed.y, 0.0, 1.0);
+        vec4 shifted = uViewProjection * vec4(bed + vec3(slope.x, 0.0, slope.y) * min(deep, 0.35) * 2.2, 1.0);
+        vec2 to = shifted.xy / shifted.w * 0.5 + 0.5;
+        vec3 hit = bedAt(to);
+        // Przesunięcie nie może pokazać tego, co wystaje nad wodę.
+        if (hit.y > 0.0) { to = uv; hit = bed; }
+        deep = clamp(-hit.y, 0.0, 1.0);
+        vec3 color = texture2D(uColor, to).rgb;
+
+        // Siatka załamanego słońca: dwie przesuwające się warstwy, tylko tam, gdzie dno nie leży w cieniu.
+        vec2 q = hit.xz + slope * 0.6;
+        float a = texture2D(uCaustics, q * 0.62 + uTime * vec2(0.021, 0.013)).r;
+        float b = texture2D(uCaustics, q * 0.79 - uTime * vec2(0.017, 0.024) + 0.37).r;
+        float light = min(a, b) * 6.0 + (a + b) * 0.25;
+        color *= 1.0 + light * smoothstep(0.015, 0.09, deep) * (1.0 - smoothstep(0.25, 0.6, deep)) * sunlit(hit + vec3(0.0, 0.02, 0.0));
+
+        // Cienie kaczek padają na dno w stronę od słońca.
+        for (int i = 0; i < DUCK_SLOTS; i++) {
+          vec4 duck = uDucks[i];
+          vec2 rel = hit.xz - (duck.xy - uSun.xz / uSun.y * min(deep, 0.15));
+          if (dot(rel, rel) > 0.5) continue;
+          float along = dot(rel, duck.zw), side = dot(rel, vec2(-duck.w, duck.z));
+          color *= 1.0 - 0.2 * exp(-pow(along * along / 0.22 + side * side / 0.08, 1.5));
+        }
+
+        // Głębia barwy: czerwień i błękit giną szybciej niż zieleń, woda ma ciepły, oliwkowy odcień.
+        float path = deep * (1.0 + 0.55 / max(view.y, 0.2));
+        vec3 through = exp(-vec3(0.75, 0.62, 0.95) * path);
+        color = color * through + vec3(0.052, 0.05, 0.022) * (1.0 - through);
+
+        // Odbicie: drzewa i niebo, a przed nimi brzeg z lustrzanej kamery.
+        vec3 ray = reflect(-view, normal);
+        ray.y = abs(ray.y);
+        vec2 far = vec2(ray.x, ray.y) / max(-ray.z, 0.25);
+        // Fale w pionie rozciągają odbicia w pasma.
+        far += slope * vec2(1.6, 3.5);
+        vec3 mirrored = texture2D(uPanorama, vec2(far.x / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, far.y / ${PANORAMA.v.toFixed(1)})).rgb;
+        vec4 at = uMirrorMatrix * vec4(vWorld, 1.0);
+        at.xy += slope * at.w * vec2(0.5, 1.1);
+        vec4 shore = texture2DProj(uMirror, at);
+        mirrored = mix(mirrored, shore.rgb / max(shore.a, 0.001), shore.a);
+        // Kaczki w odbiciu, rysowane co klatkę tą samą lustrzaną kamerą.
+        vec4 calm = uMirrorMatrix * vec4(vWorld, 1.0);
+        calm.xy += slope * calm.w * vec2(0.12, 0.25);
+        vec4 duck = texture2DProj(uLive, calm);
+        mirrored = mix(mirrored, duck.rgb / max(duck.a, 0.001), duck.a);
+        // Fresnel wzmocniony: w głębi kadru rządzi odbicie, blisko kamery widać dno.
+        float grazing = 1.0 - clamp(view.y, 0.0, 1.0);
+        float fresnel = clamp(0.015 + 1.75 * pow(grazing, 3.4), 0.0, 0.85);
+        // W ciepłym, ciemnym odbiciu koron mniej razi tafla niż w jasnym niebie, więc dno przebija wyraźniej.
+        float warm = clamp((mirrored.r - mirrored.b) / (mirrored.r + mirrored.b + 0.001) * 1.6, 0.0, 1.0);
+        fresnel *= 1.0 - 0.45 * warm;
+        fresnel = max(fresnel, max(shore.a * 0.4, duck.a * 0.6));
+        // Przy samym brzegu tafla zanika.
+        float edge = smoothstep(0.0, 0.035, deep);
+        color = mix(color, mirrored, fresnel * mix(0.35, 1.0, edge));
+        // Miękki cień przy samym kadłubie: kaczka siedzi w wodzie, a nie wisi nad nią.
+        for (int i = 0; i < DUCK_SLOTS; i++) {
+          vec2 rel = vWorld.xz - uDucks[i].xy;
+          if (dot(rel, rel) > 0.8) continue;
+          float along = dot(rel, uDucks[i].zw), side = dot(rel, vec2(-uDucks[i].w, uDucks[i].z));
+          color *= 1.0 - 0.42 * exp(-pow(along * along / 0.3 + side * side / 0.1, 2.0));
+        }
+        // Grzbiety łapią światło nieba, więc kręgi widać także w ciemnym odbiciu.
+        color *= 1.0 + wave * 0.13 * edge;
+        // Iskry słońca i cienka jasna obwódka wody przy kamieniach i brzegu.
+        color += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-view, normal), uSun), 0.0), 600.0) * 2.0;
+        color += mirrored * (1.0 - smoothstep(0.0, 0.012, deep)) * smoothstep(0.0, 0.003, deep) * 0.18;
+
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), material);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(0, 0, -20);
+  mesh.layers.set(LIVE_LAYER);
+
+  const forward = new THREE.Vector3();
+  return {
+    mesh,
+    refresh(camera) {
+      renderer.getDrawingBufferSize(uniforms.uSize.value);
+      camera.updateMatrixWorld();
+      uniforms.uViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      uniforms.uInverse.value.copy(uniforms.uViewProjection.value).invert();
+
+      reflection.setSize(Math.round(uniforms.uSize.value.x / 2), Math.round(uniforms.uSize.value.y / 2));
+      live.setSize(Math.round(uniforms.uSize.value.x / 3), Math.round(uniforms.uSize.value.y / 3));
+      camera.getWorldDirection(forward);
+      mirror.position.set(camera.position.x, -camera.position.y, camera.position.z);
+      mirror.up.set(0, -1, 0);
+      mirror.lookAt(mirror.position.x + forward.x, mirror.position.y - forward.y, mirror.position.z + forward.z);
+      mirror.updateMatrixWorld();
+      mirror.projectionMatrix.copy(camera.projectionMatrix);
+      uniforms.uMirrorMatrix.value
+        .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
+        .multiply(mirror.projectionMatrix)
+        .multiply(mirror.matrixWorldInverse);
+      // Ukośna bliska płaszczyzna: lustrzana kamera nie widzi tego, co pod wodą.
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0).applyMatrix4(mirror.matrixWorldInverse);
+      const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+      const m = mirror.projectionMatrix.elements;
+      const q = new THREE.Vector4((Math.sign(clip.x) + m[8]!) / m[0]!, (Math.sign(clip.y) + m[9]!) / m[5]!, -1, (1 + m[10]!) / m[14]!);
+      clip.multiplyScalar(2 / clip.dot(q));
+      [m[2], m[6], m[10], m[14]] = [clip.x, clip.y, clip.z + 1, clip.w];
+
+      const color = renderer.getClearColor(new THREE.Color());
+      const alpha = renderer.getClearAlpha();
+      const hidden = [mesh, ...scene.children.filter((o) => o.renderOrder === -1 && o.visible)].filter((o) => o.visible);
+      hidden.push(...scene.children.filter((o) => o.userData.noMirror && o.visible));
+      for (const o of hidden) o.visible = false;
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(reflection);
+      renderer.clear();
+      renderer.render(scene, mirror);
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(color, alpha);
+      for (const o of hidden) o.visible = true;
+    },
+    setDucks(flock) {
+      ducks.forEach((slot, i) => {
+        const d = flock[i];
+        move[i] = d ? THREE.MathUtils.smoothstep(d.speed, 0.02, 0.45) : 0;
+        if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
+        else slot.set(999, 999, 0, 1);
+      });
+    },
+    reflectDucks() {
+      const color = renderer.getClearColor(new THREE.Color());
+      const alpha = renderer.getClearAlpha();
+      mirror.layers.set(MIRROR_LAYER);
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(live);
+      renderer.clear();
+      renderer.render(scene, mirror);
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(color, alpha);
+      mirror.layers.set(0);
+    },
+    ripple(p, strength) {
+      ripples[next]!.set(p.x, p.z, uniforms.uTime.value, strength);
+      next = (next + 1) % RIPPLES;
+    },
+    update(time) {
+      uniforms.uTime.value = time;
+    },
+  };
+}

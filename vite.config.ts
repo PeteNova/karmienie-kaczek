@@ -9,7 +9,7 @@ export default defineConfig({
     injectRegister: 'script',
     includeAssets: ['icons/*.png'],
     workbox: {
-      globPatterns: ['**/*.{js,html,glb,jpg,mp3,png}'],
+      globPatterns: ['**/*.{js,html,glb,jpg,mp3,png,webp,json}'],
       maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
     },
     manifest: {

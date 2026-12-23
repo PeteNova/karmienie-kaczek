@@ -1,11 +1,13 @@
 import * as THREE from 'three';
+import { seeded } from './random.ts';
 
 /** Kierunek do słońca; ten sam co w art/blender/build_water.py. */
 export const SUN = new THREE.Vector3(0.45, 0.8, 0.35).normalize();
 
 /** Bezszwowy szum dla chmur, liczony raz przy starcie. */
 export function createCloudTexture(size = 512): THREE.DataTexture {
-  const lattice = (period: number) => Float32Array.from({ length: period * period }, () => Math.random());
+  const random = seeded(7);
+  const lattice = (period: number) => Float32Array.from({ length: period * period }, random);
   const octaves = [4, 8, 16, 32, 64].map((period, i) => ({ period, values: lattice(period), weight: 0.5 ** i }));
   const total = octaves.reduce((sum, o) => sum + o.weight, 0);
   const data = new Uint8Array(size * size * 4);

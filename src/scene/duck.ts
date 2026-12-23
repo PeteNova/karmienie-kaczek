@@ -10,6 +10,8 @@ const IDLE: AnimationName[] = ['preen', 'quack', 'dive', 'preen', 'shake'];
 export interface DuckLook {
   size: number;
   tint: [number, number, number];
+  /** Nasycenie barw: 1 = jak w teksturze. */
+  vivid?: number;
 }
 
 export class DuckView {
@@ -28,6 +30,12 @@ export class DuckView {
       if (o instanceof THREE.Mesh) {
         o.material = (o.material as THREE.MeshStandardMaterial).clone();
         o.material.color.multiply(new THREE.Color(...look.tint));
+        const vivid = (look.vivid ?? 1).toFixed(2);
+        (o.material as THREE.Material).onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+            diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, ${vivid}), 0.0);`);
+        };
+        (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}`;
       }
     });
     this.root.add(model);

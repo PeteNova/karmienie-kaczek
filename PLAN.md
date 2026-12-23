@@ -36,6 +36,10 @@ Karta wpływa na dwie decyzje:
 to przejrzysta woda: widoczne dno z kamykami, odbicie nieba i chmur, rośliny i kamienie
 wystające z wody. Zamiast lightmap brzegu: obraz dna i światło w wierzchołkach z Blendera.
 
+**Zmiana 2026-12-23, wersja 2.0 (decyzje użytkownika):** scena odwzorowuje zdjęcie
+`art/images/scene_2.jpeg`: kamieniste dno, brzegi, głazy, gałęzie i pień (część z Tripo),
+6 kaczek (4 kaczory, 2 samice). Wymagania bez zmian: co najmniej 30 kl./s na UHD 620.
+
 ## 3. Sterowanie
 
 Wszystkie urządzenia wywołują jedną akcję: `rzućKarmę(miejsce, ilość)`.
@@ -120,14 +124,12 @@ powstaje reszta otoczenia.
 - Każdy asset ma w ASSETS.md potwierdzoną darmową licencję.
 - Zapisano, co sprawdzono na prawdziwym urządzeniu, a co tylko w emulacji.
 
-## 7. Przyszłość: Tripo
+## 7. Tripo
 
-Teraz korzystamy wyłącznie z darmowych assetów. W przyszłości skorzystamy z Tripo
-do generowania modeli 3D, na przykład kolejnych gatunków kaczek i roślin. Żeby
+Od wersji 2.0 Tripo służy do elementów otoczenia; każda generacja za zgodą użytkownika. Żeby
 podmiana była prosta:
 - modele są w GLB, w metrach, osią Y do góry, przodem w stronę +Z;
 - animacje mają stałe nazwy: `swim`, `eat`, `dive`, `preen`, `shake`, `quack`;
 - ścieżki, skala i mapowanie animacji są w jednym pliku konfiguracyjnym.
 
-Ten zapis trafi też do ROADMAP.md. Przed użyciem Tripo trzeba sprawdzić aktualne
-warunki licencji i koszty.
+Przed publicznym wydaniem trzeba sprawdzić aktualne warunki licencji Tripo.

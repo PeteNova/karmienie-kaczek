@@ -3,10 +3,10 @@ import { DuckBrain } from './duck-brain.ts';
 import type { Food, Pellet } from './food.ts';
 import { clampToPond, type Point } from './pond.ts';
 
-export const MIN_DISTANCE = 0.85;
+export const MIN_DISTANCE = 0.87;
 const CLUSTER = 0.25;
 const STARTS: Point[] = [
-  { x: -1.8, z: -1.5 }, { x: 0.2, z: -2.1 }, { x: 1.9, z: -1.1 }, { x: -1.0, z: 0.1 }, { x: 1.1, z: 0.3 },
+  { x: -1.6, z: -1.1 }, { x: 0, z: -1.7 }, { x: 1.7, z: -0.8 }, { x: -1.1, z: 0.3 }, { x: 0.9, z: 0.4 }, { x: 0.1, z: -0.5 },
 ];
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);

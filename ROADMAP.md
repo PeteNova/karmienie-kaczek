@@ -65,14 +65,27 @@ Nie sprawdzono: brzmienia i głośności (nikt tego nie odsłuchał), pełnego e
 
 Zostało: test na prawdziwym tablecie z rysikiem (wykonuje użytkownik) i wybór hostingu HTTPS.
 
+## Wersja 2.0 (2026-12-23)
+
+- nowa scena: teren z kamieniami, mokre głazy, gałęzie, pień, trawy, przejrzysta woda z odbiciami
+  i załamaniem, pływające i spadające liście, ujście u góry;
+- 6 kaczek (4 kaczory, 2 samice; modele z wersji 1), odbicia, cienie i drobne kręgi przy kadłubach;
+- po jednej akcji kaczki jedzą we wszystkich sześciu wariantach, testy logiki 11/11;
+- kl./s (Chrome bez okna, UHD 620, limit 60): 60 przy 1366x768, 50 przy 1920x1080, 60 przy 768x1024;
+- 2 minuty losowego wejścia (877 akcji) bez błędów. Pierwsza próba przerwała się, bo przeglądarka
+  bez okna przestała odpowiadać na zdarzenia; powtórka przeszła, przyczyny nie ustalono;
+- offline: zbudowana gra startuje przy wyłączonym serwerze; `dist/` 13 MB, wczytanie 2,6 s z localhost.
+
+Nie sprawdzono: prawdziwego tabletu, dotyku i rysika, brzmienia, ruchu wody w zwykłym oknie na oko.
+
 ## Po wydaniu: kolejne scenerie
 
 Pomysły do decyzji: jezioro z pomostem, rzeczka na łące. Każda wymaga własnego dna i roślin.
 
-## Przyszłość: Tripo
+## Tripo
 
-Teraz korzystamy wyłącznie z darmowych assetów; Tripo nie jest używane. W przyszłości
-posłuży do generowania modeli 3D, np. kolejnych gatunków kaczek i roślin. Żeby
+W wersji 2.0 z Tripo pochodzą głazy, gałęzie i pień ([ASSETS.md](ASSETS.md)). Kaczek z Tripo nie
+używamy (decyzja użytkownika). Kolejne generacje tylko za zgodą. Żeby
 podmiana była prosta:
 - modele są w GLB, w metrach, osią Y do góry, przodem w stronę +Z;
 - animacje mają stałe nazwy: `swim`, `eat`, `dive`, `preen`, `shake`, `quack`;

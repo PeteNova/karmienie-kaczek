@@ -4,9 +4,9 @@ import { clampToPond, POND, type Point } from './pond.ts';
 
 export type DuckState = 'swim' | 'notice' | 'approach' | 'eat' | 'happy';
 
-const BILL_REACH = 0.54;
+const BILL_REACH = 0.56;
 /** Z tej odległości przygląda się kaczka, której ziarno zajęła inna. */
-const WATCH_DISTANCE = 1.3;
+const WATCH_DISTANCE = 1.35;
 const EAT_TIME = 0.6;
 const HAPPY_TIME = 0.9;
 
