@@ -433,14 +433,17 @@ def pixels_of(image):
 
 
 def make_stump():
-    """Wyschnięty pień z korzeniami: model z Tripo ze zdjęcia art/images/sun-bleached driftwood.jpeg."""
-    source = import_meshes(SRC / "tripo/driftwood.glb")[0]
+    """Pień ścięty przez bobra, z korzeniami: model z Tripo ze zdjęcia art/images/Pień drzewa z korzeniami.jpeg."""
+    source = import_meshes(SRC / "tripo/stump_beaver.glb")[0]
     # Siatka z Tripo jest rozcięta na szwach tekstury: bez zespawania upraszczanie otwiera w nich dziury.
     weld(source)
-    mesh = decimate(source, 9000)
+    mesh = decimate(source, 14000)
+    # Środek w poziomie w zerze, żeby obrót nie przesuwał pnia.
+    v = np.array([p.co for p in mesh.vertices])
+    mesh.transform(Matrix.Translation((*-(v.min(0) + v.max(0))[:2] / 2, -v[:, 2].min())))
     px = pixels_of(image_of(mesh))[::2, ::2]
     mesh.materials.clear()
-    mesh.materials.append(textured("driftwood", px))
+    mesh.materials.append(textured("stump_beaver", px))
     link("stump", mesh)
 
 
@@ -748,17 +751,17 @@ def build_placement():
             occupy(x + p.x, z - p.y, 0.05 * s)
 
     # Drewno wyrzucone na brzeg: karpa z korzeniami i kłoda.
-    for model, px, py, wide, turn, roll in [("stump", 1175, 182, 360, 288, 0), ("log", 70, 205, 300, 62, 0.4)]:
+    for model, px, py, wide, turn, roll in [("stump", 1180, 180, 290, 0, 0), ("log", 70, 205, 300, 62, 0.4)]:
         x, z = pixel_to_terrain(px, py)
         s = wide * units_per_pixel(x, z)
         q = (Euler((0, 0, math.radians(turn))).to_matrix() @ Euler((roll, 0, 0)).to_matrix()).to_quaternion()
         world = np.array([q @ Vector(v) for v in coords(bpy.data.objects[model].data)]) * s
         gaps = world[:, 2] - layout.height(x + world[:, 0], z - world[:, 1])
         # Wciśnięte w muł: poniżej ziemi zostaje kilkanaście procent siatki.
-        y = -float(np.sort(gaps)[int(len(gaps) * (0.05 if model == "stump" else 0.2))])
+        y = -float(np.sort(gaps)[int(len(gaps) * (0.1 if model == "stump" else 0.2))])
         # Zalana kłoda wypływa; zajęte miejsca liczą się jak dla leżącej na dnie, więc kamienie zostają na miejscu.
-        lift = max(y, -float(np.quantile(world[:, 2], 0.45))) if model == "log" else y
-        items.append((model, x, lift, z, q, (s, s, s), (0.74, 0.65, 0.54) if model == "stump" else (1.25, 1.15, 1.0)))
+        lift = max(y, -float(np.quantile(world[:, 2], 0.45 if model == "log" else 0.25)))
+        items.append((model, x, lift, z, q, (s, s, s), (0.95, 0.92, 0.86) if model == "stump" else (1.25, 1.15, 1.0)))
         low = world[(gaps + y > -0.05) & (gaps + y < 0.1)]
         for cx, cy in {(round(a / 0.08), round(b / 0.08)) for a, b in low[:, :2]}:
             occupy(x + cx * 0.08, z - cy * 0.08, 0.05)
@@ -874,10 +877,15 @@ def build_placement():
 
     # Bujne kępy w przednich rogach (scene_2.jpeg): po kilka na jedno miejsce, wysoko nad wodę; osobne losowanie.
     front = np.random.default_rng(SEED + 23)
-    for px, py, above, count in [(55, 655, 0.55, 11), (1288, 668, 0.6, 12), (8, 560, 0.4, 5), (1338, 590, 0.42, 5)]:
+    for px, py, above, count in [(15, 645, 0.55, 11), (1288, 668, 0.6, 12), (8, 560, 0.4, 5), (1338, 590, 0.42, 5)]:
         cx, cz = (float(v) for v in layout.to_ground(px, py, 0.0))
         for _ in range(count):
             x, z = cx + front.normal(0, 0.08), cz + front.normal(0, 0.06)
+            # Kępa stoi obok głazu, a nie z niego wyrasta.
+            for bx, bz, r in [(i[1], i[3], i[5][0] * 0.5 + 0.14) for i in items if i[0].startswith("boulder")]:
+                d = math.hypot(x - bx, z - bz)
+                if d < r:
+                    x, z = bx + (x - bx) * r / d, bz + (z - bz) * r / d
             foot = float(layout.height(x, z))
             high = above * front.uniform(0.65, 1.15) - foot
             wide = front.uniform(0.45, 0.7)

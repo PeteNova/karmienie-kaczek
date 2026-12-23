@@ -176,6 +176,8 @@ function createMaterials(grain: THREE.Texture) {
     vertexShader: vertex(),
     fragmentShader: `${FRAGMENT_HEAD}
       void main() {
+        // Na prawym przednim głazie mech zostaje tylko w kilku płatach.
+        if (vWorld.x > 0.0 && vWorld.z > -3.0 && sin(vWorld.x * 13.0 + sin(vWorld.z * 9.0) * 2.0) + sin(vWorld.z * 15.0 + vWorld.x * 6.0) < 0.6) discard;
         // Miękki: światło zawija się dookoła listków.
         float sun = sunlit(vWorld + uSun * 0.02);
         vec3 light = vec3(0.4, 0.42, 0.4) + vec3(1.02, 0.89, 0.69) * (0.35 + 0.9 * max(dot(normalize(vNormalW), uSun), 0.0)) * sun;
