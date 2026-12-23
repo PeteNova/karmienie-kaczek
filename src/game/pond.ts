@@ -1,7 +1,8 @@
 // Pole zabawy na wodzie w płaszczyźnie XZ (metry). Kamera patrzy w stronę -Z.
 export interface Point { x: number; z: number }
 
-export const POND = { cx: 0, cz: -0.8, rx: 3.3, rz: 2.5 };
+/** rx zwęża się w wąskim oknie (ustawia main.ts). */
+export const POND = { cx: 0, cz: -0.75, rx: 2.8, rz: 1.65 };
 
 /** Wspomaganie celowania: punkt poza stawem przechodzi na najbliższą wodę przy brzegu. */
 export function clampToPond(p: Point, margin = 0.3): Point {

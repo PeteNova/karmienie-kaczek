@@ -4,6 +4,8 @@ import * as THREE from 'three';
 
 /** Warstwa rzeczy ruchomych, rysowanych co klatkę. Wszystko na warstwie 0 jest nieruchome. */
 export const LIVE_LAYER = 1;
+/** Ruchome, które odbijają się w wodzie (kaczki i karma w locie). */
+export const MIRROR_LAYER = 2;
 
 export interface Still {
   /** Kolor (liniowy) i głębia nieruchomej sceny; głębia posłuży też wodzie do załamania światła. */

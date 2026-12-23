@@ -1,10 +1,10 @@
 // Jakość grafiki: ręczny poziom albo dopasowanie, które obniża poziomy, gdy brakuje kl./s. Tylko w dół, żeby nie migotało.
 export const LEVELS = [
-  { maxPixels: 1_450_000, reflectionEvery: 1, maxDucks: 5 },
-  { maxPixels: 1_000_000, reflectionEvery: 1, maxDucks: 5 },
-  { maxPixels: 800_000, reflectionEvery: 2, maxDucks: 5 },
-  { maxPixels: 600_000, reflectionEvery: 3, maxDucks: 4 },
-  { maxPixels: 450_000, reflectionEvery: 4, maxDucks: 3 },
+  { maxPixels: 1_450_000, reflectionEvery: 1, maxDucks: 6 },
+  { maxPixels: 1_000_000, reflectionEvery: 1, maxDucks: 6 },
+  { maxPixels: 800_000, reflectionEvery: 2, maxDucks: 6 },
+  { maxPixels: 600_000, reflectionEvery: 3, maxDucks: 5 },
+  { maxPixels: 450_000, reflectionEvery: 4, maxDucks: 4 },
 ] as const;
 
 /** auto30 i auto60 dopasowują poziom do karty; cyfra to stały poziom z LEVELS. */

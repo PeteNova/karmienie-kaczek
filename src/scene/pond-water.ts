@@ -4,10 +4,11 @@ import * as THREE from 'three';
 import type { Point } from '../game/pond.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
-import { LIVE_LAYER, type Still } from './still.ts';
+import { LIVE_LAYER, MIRROR_LAYER, type Still } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 
 const RIPPLES = 20;
+const DUCK_SLOTS = 6;
 
 function dataTexture(size: number, pixel: (x: number, y: number) => [number, number]): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
@@ -139,14 +140,20 @@ export interface PondWater {
   /** Po zmianie rozmiaru okna albo kamery, po still.refresh(). Odbicie brzegu rysuje się tylko tutaj. */
   refresh(camera: THREE.PerspectiveCamera): void;
   /** Krąg na wodzie (dziób, karma). */
+  /** Odświeża odbicie kaczek; wołać po przesunięciu stada, przed rysowaniem klatki. */
+  reflectDucks(): void;
+  /** Położenie kaczek, pod którymi ciemnieje dno. */
+  setDucks(ducks: readonly { position: Point; heading: number }[]): void;
   ripple(p: Point, strength: number): void;
   update(time: number): void;
 }
 
 export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still): PondWater {
+  const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
   const ripples = Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0));
   let next = 0;
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const mirror = new THREE.PerspectiveCamera();
   mirror.layers.enableAll();
   const uniforms = {
@@ -158,15 +165,17 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     uInverse: { value: new THREE.Matrix4() },
     uViewProjection: { value: new THREE.Matrix4() },
     uMirror: { value: reflection.texture },
+    uLive: { value: live.texture },
     uMirrorMatrix: { value: new THREE.Matrix4() },
     uPanorama: { value: createPanorama(renderer) },
     uSlopes: { value: createSlopes() },
     uCaustics: { value: createCaustics() },
     uRipples: { value: ripples },
+    uDucks: { value: ducks },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
-    defines: { RIPPLES },
+    defines: { RIPPLES, DUCK_SLOTS },
     vertexShader: /* glsl */ `
       varying vec3 vWorld;
       void main() {
@@ -176,11 +185,12 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      uniform sampler2D uColor, uMirror, uPanorama, uSlopes, uCaustics;
+      uniform sampler2D uColor, uMirror, uLive, uPanorama, uSlopes, uCaustics;
       uniform highp sampler2D uDepth;
       uniform vec2 uSize;
       uniform mat4 uInverse, uViewProjection, uMirrorMatrix;
       uniform vec4 uRipples[RIPPLES];
+      uniform vec4 uDucks[DUCK_SLOTS]; // xz oraz kierunek dziobem
       varying vec3 vWorld;
       ${SUN_GLSL}
 
@@ -229,6 +239,15 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float light = min(a, b) * 6.0 + (a + b) * 0.25;
         color *= 1.0 + light * smoothstep(0.015, 0.09, deep) * (1.0 - smoothstep(0.25, 0.6, deep)) * sunlit(hit + vec3(0.0, 0.02, 0.0));
 
+        // Cienie kaczek padają na dno w stronę od słońca.
+        for (int i = 0; i < DUCK_SLOTS; i++) {
+          vec4 duck = uDucks[i];
+          vec2 rel = hit.xz - (duck.xy - uSun.xz / uSun.y * deep);
+          if (dot(rel, rel) > 0.5) continue;
+          float along = dot(rel, duck.zw), side = dot(rel, vec2(-duck.w, duck.z));
+          color *= 1.0 - 0.45 * exp(-pow(along / 0.42, 4.0) - pow(side / 0.25, 4.0));
+        }
+
         // Głębia barwy: czerwień i błękit giną szybciej niż zieleń, woda ma ciepły, oliwkowy odcień.
         float path = deep * (1.0 + 0.55 / max(view.y, 0.2));
         vec3 through = exp(-vec3(0.75, 0.62, 0.95) * path);
@@ -245,13 +264,16 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         at.xy += slope * at.w * vec2(0.5, 1.1);
         vec4 shore = texture2DProj(uMirror, at);
         mirrored = mix(mirrored, shore.rgb / max(shore.a, 0.001), shore.a);
+        // Kaczki w odbiciu, rysowane co klatkę tą samą lustrzaną kamerą.
+        vec4 duck = texture2DProj(uLive, at);
+        mirrored = mix(mirrored, duck.rgb / max(duck.a, 0.001), duck.a);
         // Fresnel wzmocniony: w głębi kadru rządzi odbicie, blisko kamery widać dno.
         float grazing = 1.0 - clamp(view.y, 0.0, 1.0);
         float fresnel = clamp(0.015 + 1.75 * pow(grazing, 3.4), 0.0, 0.85);
         // W ciepłym, ciemnym odbiciu koron mniej razi tafla niż w jasnym niebie, więc dno przebija wyraźniej.
         float warm = clamp((mirrored.r - mirrored.b) / (mirrored.r + mirrored.b + 0.001) * 1.6, 0.0, 1.0);
         fresnel *= 1.0 - 0.45 * warm;
-        fresnel = max(fresnel, shore.a * 0.4);
+        fresnel = max(fresnel, max(shore.a * 0.4, duck.a * 0.6));
         // Przy samym brzegu tafla zanika.
         float edge = smoothstep(0.0, 0.035, deep);
         color = mix(color, mirrored, fresnel * mix(0.35, 1.0, edge));
@@ -278,6 +300,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       uniforms.uInverse.value.copy(uniforms.uViewProjection.value).invert();
 
       reflection.setSize(Math.round(uniforms.uSize.value.x / 2), Math.round(uniforms.uSize.value.y / 2));
+      live.setSize(Math.round(uniforms.uSize.value.x / 3), Math.round(uniforms.uSize.value.y / 3));
       camera.getWorldDirection(forward);
       mirror.position.set(camera.position.x, -camera.position.y, camera.position.z);
       mirror.up.set(0, -1, 0);
@@ -308,6 +331,25 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       renderer.setRenderTarget(null);
       renderer.setClearColor(color, alpha);
       for (const o of hidden) o.visible = true;
+    },
+    setDucks(flock) {
+      ducks.forEach((slot, i) => {
+        const d = flock[i];
+        if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
+        else slot.set(999, 999, 0, 1);
+      });
+    },
+    reflectDucks() {
+      const color = renderer.getClearColor(new THREE.Color());
+      const alpha = renderer.getClearAlpha();
+      mirror.layers.set(MIRROR_LAYER);
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(live);
+      renderer.clear();
+      renderer.render(scene, mirror);
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(color, alpha);
+      mirror.layers.set(0);
     },
     ripple(p, strength) {
       ripples[next]!.set(p.x, p.z, uniforms.uTime.value, strength);
