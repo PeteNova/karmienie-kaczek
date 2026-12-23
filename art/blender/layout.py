@@ -59,17 +59,7 @@ def _shore_x(points, z):
     return np.interp(z, zs[order], xs[order])
 
 
-def far_shore(x):
-    """Linia drugiego brzegu (z): zamyka staw u góry kadru, po bokach lekko podchodzi do kamery."""
-    return -13.0 + 0.05 * np.minimum(x * x, 60) + (value_noise(x * 0.55, x * 0.0 + 3.7, 41) - 0.5) * 2.4
-
-
 def inland(x, z):
-    """Przybliżona odległość w głąb lądu (ujemna nad wodą), razem z drugim brzegiem."""
-    return np.maximum(inland_sides(x, z), (far_shore(x) - z) * 0.6 + (value_noise(x * 1.8, z * 1.8, 42) - 0.5) * 0.35)
-
-
-def inland_sides(x, z):
     """To samo tylko dla brzegów po bokach."""
     wobble = (value_noise(x * 0.9, z * 0.9, 5) - 0.5) * 0.7
     left = _shore_x(SHORE_LEFT, z) - x
@@ -125,6 +115,5 @@ def height(x, z):
     mound = 0.035 + (value_noise(x * 9, z * 9, 53) - 0.5) * 0.06
     y += tussock(x, z) * np.maximum(mound - y, 0)
     # Za drugim brzegiem teren się wznosi i zasłania horyzont.
-    y += 0.14 * np.clip(far_shore(x) - z - 1.0, 0, 10)
     # Poza brzegami dno zostaje pod wodą.
     return np.where(d < -0.25, np.minimum(y, -0.07), y)

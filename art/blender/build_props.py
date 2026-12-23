@@ -281,6 +281,38 @@ def make_branch():
     set_coords(mesh, co)
     image_of(mesh).name = "branch"
     link("branch", mesh)
+    make_driftwood_branch()
+    make_dry_branch()
+
+
+def make_dry_branch():
+    """Sucha, rozgałęziona gałąź: model z Tripo ze zdjęcia art/images/dry driftwood branch_2.jpeg."""
+    source = import_meshes(SRC / "tripo/branch3.glb")[0]
+    weld(source)
+    # Cienkie gałązki znikają przy mocniejszym upraszczaniu.
+    mesh = decimate(source, 14000)
+    co = coords(mesh)
+    co[:, :2] -= (co[:, :2].min(0) + co[:, :2].max(0)) / 2
+    set_coords(mesh, co)
+    px = pixels_of(image_of(mesh))[::2, ::2]
+    mesh.materials.clear()
+    mesh.materials.append(textured("branch3", px))
+    link("branch3", mesh)
+
+
+def make_driftwood_branch():
+    """Omszała gałąź przy ujściu: model z Tripo ze zdjęcia art/images/weathered driftwood branch_1.jpeg."""
+    source = import_meshes(SRC / "tripo/branch2.glb")[0]
+    # Jak przy pniu: szwy tekstury trzeba zespawać przed upraszczaniem.
+    weld(source)
+    mesh = decimate(source, 8000)
+    co = coords(mesh)
+    co[:, :2] -= (co[:, :2].min(0) + co[:, :2].max(0)) / 2
+    set_coords(mesh, co)
+    px = pixels_of(image_of(mesh))[::2, ::2]
+    mesh.materials.clear()
+    mesh.materials.append(textured("branch2", px))
+    link("branch2", mesh)
 
 
 def make_tufts():
@@ -676,8 +708,8 @@ def build_placement():
 
     # Głazy: środek podstawy i szerokość na zdjęciu.
     for model, px, py, wide, turn in [
-            ("boulder_0", 1155, 556, 205, -138), ("boulder_1", 188, 738, 240, -82), ("boulder_2", 297, 90, 112, -80),
-            ("grey_0", 156, 78, 92, -85), ("grey_1", 50, 130, 64, -70), ("grey_2", 252, 62, 50, -95),
+            ("boulder_0", 1155, 556, 205, -138), ("boulder_1", 188, 738, 240, -82), ("boulder_2", 300, 98, 126, -80),
+            ("grey_0", 156, 80, 108, -85), ("grey_1", 55, 133, 78, -70), ("grey_2", 252, 63, 60, -95),
             ("grey_1", 1227, 104, 76, -140), ("grey_0", 1110, 50, 56, -125)]:
         x, z = pixel_to_terrain(px, py)
         s = wide * units_per_pixel(x, z) * 1.12  # część szerokości schodzi pod ziemię
@@ -690,23 +722,27 @@ def build_placement():
         if y + high * s < 0.24 * s:
             tall = (0.24 * s - foot + 0.02) / (high - low)
             y = foot - 0.02 - low * tall
-        items.append((model, x, y, z, q, (s, s, tall), (0.7, 0.68, 0.64) if model.startswith("grey") else (0.86, 0.85, 0.82)))
+        tone = (0.7, 0.68, 0.64) if model.startswith("grey") else (0.86, 0.85, 0.82)
+        if py < 200:
+            tone = (1.12, 1.08, 0.98)
+        items.append((model, x, y, z, q, (s, s, tall), tone))
         occupy(x, z, s * 0.43)
 
-    # Gałęzie ze scene_2.jpeg: środek, długość na zdjęciu i kierunek.
-    blend_branch = coords(bpy.data.objects["branch"].data)
-    for px, py, wide, turn, roll in [(1010, 640, 330, -90, 0), (190, 560, 290, 88, 0), (110, 222, 190, -98, 0), (975, 92, 150, 75, 0)]:
+    # Gałęzie: cienkie, rozgałęzione w miejscach ze scene_2.jpeg, grube omszałe po bokach (środek, długość, kierunek).
+    for model, px, py, wide, turn, roll in [
+            ("branch3", 1010, 640, 340, -90, 0), ("branch3", 190, 560, 300, 88, 0), ("branch3", 115, 220, 210, -98, 0),
+            ("branch3", 975, 92, 160, 75, 0), ("branch2", 285, 205, 170, -65, 0), ("branch2", 1225, 345, 250, 112, 0)]:
         x, z = pixel_to_terrain(px, py)
         s = wide * units_per_pixel(x, z)
         q = Euler((0, math.radians(roll), math.radians(turn))).to_quaternion()
-        world = np.array([q @ Vector(v) for v in blend_branch]) * s
+        world = np.array([q @ Vector(v) for v in coords(bpy.data.objects[model].data)]) * s
         # Opuszczona, aż najniższe miejsca wejdą w podłoże.
         y = float((layout.height(x + world[:, 0], z - world[:, 1]) - world[:, 2]).max())
         gaps = np.sort(world[:, 2] + y - layout.height(x + world[:, 0], z - world[:, 1]))
         y -= float(gaps[int(len(gaps) * 0.06)])
         # Zalana gałąź wypływa: górna część zostaje nad wodą.
-        y = max(y, -float(np.quantile(world[:, 2], 0.55)))
-        items.append(("branch", x, y, z, q, (s, s, s), (1, 1, 1)))
+        y = max(y, -float(np.quantile(world[:, 2], 0.3 if model == "branch2" else 0.55)))
+        items.append((model, x, y, z, q, (s, s, s), (1.0, 0.95, 0.88)))
         for t in (-0.35, -0.12, 0.12, 0.35):
             p = q @ Vector((0, t * s, 0))
             occupy(x + p.x, z - p.y, 0.05 * s)
@@ -771,7 +807,7 @@ def build_placement():
         z = 0.5 - 24 * rng.random() ** 1.3
         half = 0.85 * view_depth(0, z) * 1.35
         x = rng.uniform(-half, half)
-        d = float(layout.inland_sides(x, z))
+        d = float(layout.inland(x, z))
         if d < 0.02 or rng.random() > layout.smooth(0.0, 0.5, d) * 0.9 + 0.1 or not free(x, z, 0.09):
             continue
         tuft(x, z, rng.uniform(0.4, 0.95), True)
@@ -798,7 +834,7 @@ def build_placement():
         zs = near - (near - far) * rng.random(tries) ** 1.5
         xs = rng.uniform(-1, 1, tries) * (0.83 * view_depth(0, zs) * 1.12 + 0.2)
         chance = np.maximum(density_at(xs, zs) ** power * (1 - 0.9 * layout.mud(xs, zs)), 0.03)
-        good = (layout.inland_sides(xs, zs) < 0.15) & (rng.random(tries) < chance)
+        good = (layout.inland(xs, zs) < 0.15) & (rng.random(tries) < chance)
         # Na zdjęciu kamienie leżą kępami: ciasno, a obok luźno z prześwitami mułu.
         clump = np.clip(density_at(xs, zs) * 0.55 + layout.value_noise(xs * 2.1, zs * 2.1, 61) * 0.75, 0, 1)
         gaps = 0.95 + 0.6 * (1 - layout.smooth(0.3, 0.75, clump))
@@ -849,24 +885,45 @@ def build_placement():
             items.append((f"tuft_{front.integers(3)}", x, foot, z, Euler((0, 0, front.random() * math.tau)).to_quaternion(),
                           (wide, wide, high), tuple(tone)))
 
-    # Drugi brzeg: gęste kępy i kilka szarych głazów przy samej wodzie; osobne losowanie.
+    # Górne rogi (scene_2.jpeg): gęste, nierówne kępy przy samej wodzie i kilka szarych kamieni; osobne losowanie.
     bank = np.random.default_rng(SEED + 21)
-    for _ in range(750):
-        x = bank.uniform(-19, 19)
-        z = float(layout.far_shore(x)) + 0.15 - 6.0 * bank.random() ** 1.6
-        if float(layout.inland_sides(x, z)) > 0.3:
-            continue
-        tall, spread = bank.uniform(0.45, 1.1), bank.uniform(1.0, 1.5)
-        tone = bank.uniform(0.75, 1.2) * np.array((1, bank.uniform(0.85, 1.05), bank.uniform(0.75, 1.05)))
-        items.append((f"tuft_far_{bank.integers(2)}", x, float(layout.height(x, z)), z,
-                      Euler((0, 0, bank.random() * math.tau)).to_quaternion(), (tall * spread, tall * spread, tall), tuple(tone)))
-    for i, x in enumerate((-8.5, -5.2, -3.9, 1.8, 5.6, 7.0, 10.0)):
-        z = float(layout.far_shore(x)) + bank.uniform(0.0, 0.3)
-        s = bank.uniform(0.6, 1.4)
-        items.append((f"grey_{i % 3}", x, max(float(layout.height(x, z)), -0.12) - 0.04, z,
-                      Euler((0, 0, bank.random() * math.tau)).to_quaternion(), (s, s, s), (0.7, 0.68, 0.64)))
+    tufts, stones = 0, 0
+    for _ in range(20000):
+        z = -5.0 - 20.0 * bank.random() ** 1.1
+        x = bank.uniform(-1, 1) * 1.15 * view_depth(0, z)
+        d = float(layout.inland(x, z))
+        turn = Euler((0, 0, bank.random() * math.tau)).to_quaternion()
+        if 0.0 < d < 0.25 and stones < 0 and bank.random() < 0.02:
+            size = 0.35 + 0.9 * bank.random() ** 2
+            items.append((f"grey_{stones % 3}", x, max(float(layout.height(x, z)), -0.1) - 0.04, z, turn,
+                          (size, size, size * bank.uniform(0.7, 1.1)), (0.7, 0.68, 0.64)))
+            stones += 1
+        elif 0.02 < d < 1.8 and tufts < 130 and bank.random() < 0.3:
+            tall, spread = 0.25 + 0.9 * bank.random() ** 1.6, bank.uniform(1.0, 1.6)
+            tone = bank.uniform(0.7, 1.2) * np.array((1, bank.uniform(0.85, 1.05), bank.uniform(0.7, 1.05)))
+            items.append((f"tuft_far_{bank.integers(2)}", x, float(layout.height(x, z)), z, turn,
+                          (tall * spread, tall * spread, tall), tuple(tone)))
+            tufts += 1
     items += undergrowth(items)
     items += litter(items)
+    # Brzegi w głębi są rzadziej porośnięte (prawy najrzadziej), a przykrywają je liście.
+    thin = np.random.default_rng(SEED + 25)
+    items = [i for i in items if not (i[0].startswith(("tuft_far", "tuft_low")) and i[3] < -4.5
+                                      and thin.random() > (0.08 if i[1] > 0 else 0.5))]
+    # Po prawej bez pałek wodnych przy brzegu w głębi.
+    items = [i for i in items if not (i[0].startswith("tuft_reed") and i[1] > 0 and i[3] < -4.5)]
+    for side, wanted in ((1, 750), (-1, 450)):
+        placed = 0
+        while placed < wanted:
+            z = -4.0 - 19.0 * thin.random() ** 1.2
+            x = side * thin.random() * 1.15 * view_depth(0, z)
+            if not -0.3 < float(layout.inland(x, z)) < 1.6:
+                continue
+            s = thin.uniform(0.28, 0.48)
+            q = Euler((thin.normal(0, 0.2), thin.normal(0, 0.2), thin.random() * math.tau)).to_quaternion()
+            tone = np.array((1.25, 1.0, 0.75)) * thin.uniform(0.75, 1.25)
+            items.append((f"leaf_{thin.integers(8)}", x, max(float(layout.height(x, z)) + 0.04, 0.012), z, q, (s, s, s), tuple(tone)))
+            placed += 1
     groups = {}
     for model, x, y, z, q, s, c in items:
         # Skala Blendera (x, y, z) to w grze (x, z, y).

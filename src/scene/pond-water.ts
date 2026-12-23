@@ -77,15 +77,15 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
       void main() {
         float u = (vUv.x * 2.0 - 1.0) * ${PANORAMA.u.toFixed(1)};
         float v = vUv.y * ${PANORAMA.v.toFixed(1)};
-        vec3 sky = mix(vec3(0.62, 0.66, 0.7), vec3(0.13, 0.24, 0.45), smoothstep(0.0, 1.1, v));
-        float cloud = smoothstep(0.48, 0.68, n(vec2(u * 0.33, v * 0.75) + 0.21) * 0.7 + n(vec2(u, v * 1.9)) * 0.3);
+        vec3 sky = mix(vec3(0.5, 0.63, 0.82), vec3(0.13, 0.24, 0.45), smoothstep(0.0, 0.9, v));
+        float cloud = smoothstep(0.46, 0.66, n(vec2(u * 0.5, v * 1.9) + 0.21) * 0.65 + n(vec2(u * 1.6, v * 5.0)) * 0.35);
         vec3 color = mix(sky, vec3(0.82, 0.76, 0.68), cloud * 0.85);
         // Korony: kępy liści w dwóch pasmach po bokach, środek kadru otwarty na niebo.
         float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.75 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.3;
         float left = 1.0 - smoothstep(0.1, 0.3, abs(u + 0.46 + ragged * 0.6));
         float right = 1.0 - smoothstep(0.12, 0.34, abs(u - 0.55 + ragged * 0.6));
         float outer = smoothstep(0.78, 1.05, abs(u) + ragged * 0.5);
-        float low = 1.0 - smoothstep(0.1, 0.2, v - ragged * 0.35);
+        float low = (1.0 - smoothstep(0.1, 0.2, v - ragged * 0.35)) * smoothstep(0.14, 0.34, abs(u) + ragged * 0.2);
         float crown = max(max(left * (1.0 - smoothstep(0.85, 1.35, v + ragged)), right * (1.0 - smoothstep(0.7, 1.2, v + ragged))),
                           max(outer * (1.0 - smoothstep(0.95, 1.5, v + ragged)), low));
         float leaf = n(vec2(u * 9.0, v * 6.0)), tone = n(vec2(u * 1.7, v * 1.3) + 0.63);
