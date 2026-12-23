@@ -64,7 +64,14 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
           vec3 mud = texture2D(uMud, uv + 0.37).rgb;
           float m = smoothstep(0.35, 0.65, vWeights.y + (0.12 - light) * 1.6);
           color = mix(color, mud * vec3(0.88, 0.8, 0.7), m * step(0.001, vWeights.y));
-          color = mix(color, mix(mud, sand, 0.5) * vec3(0.62, 0.5, 0.3), smoothstep(0.2, 0.8, vWeights.w));
+          // Brzeg: ciemna próchnica z oliwkowym mchem i jaśniejszymi resztkami liści.
+          if (vWeights.w > 0.001) {
+            float moss = texture2D(uNoise, p * 0.31).r, litter = texture2D(uNoise, p * 1.7 + 0.3).r;
+            vec3 land = mix(vec3(0.052, 0.034, 0.017), vec3(0.062, 0.066, 0.018), smoothstep(0.35, 0.65, moss));
+            land = mix(land, vec3(0.2, 0.105, 0.035), smoothstep(0.56, 0.72, litter) * 0.75) * (0.5 + litter);
+            land *= 0.6 + 4.0 * dot(mud, vec3(0.33));
+            color = mix(color, land, smoothstep(0.3, 0.55, vWeights.w + (litter - 0.5) * 0.7));
+          }
         }
         color *= 0.55 + 0.9 * macro.r;
         // Cienie kamieni, głazów i trawy, wypalone w Blenderze.

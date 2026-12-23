@@ -1,6 +1,6 @@
 """Modele do powielania i ich rozmieszczenie na suchym terenie.
 
-blender --background --factory-startup --python art/blender/build_props.py -- [models] [place] [shadow] [--final]
+blender --background --factory-startup --python art/blender/build_props.py -- [models | tufts] [place] [shadow] [--final]
 
 models: public/assets/v2/props.glb (otoczaki w 3 gęstościach siatki, głazy, gałąź, kępy trawy)
 place:  public/assets/v2/placement.json (stałe ziarno losowości) i art/v2/placement.npz dla cieni
@@ -29,9 +29,9 @@ LODS = (240, 100, 40)
 SHAPES = 10
 
 # Kolory odczytane ze zdjęcia (scripts/read_photos.py), z udziałem; ciemne szarości dobrane do cieni.
-COLORS = [((135, 125, 108), 10), ((152, 140, 121), 9), ((170, 158, 136), 5), ((98, 95, 85), 12), ((74, 75, 70), 8),
-          ((151, 129, 100), 11), ((158, 137, 106), 9), ((175, 153, 120), 6),
-          ((106, 85, 60), 9), ((118, 94, 65), 7), ((124, 99, 70), 5), ((129, 92, 62), 3), ((142, 101, 70), 2), ((112, 74, 53), 2)]
+COLORS = [((132, 126, 114), 18), ((148, 141, 127), 12), ((166, 158, 142), 4), ((104, 103, 97), 20), ((82, 86, 86), 14),
+          ((112, 118, 118), 9), ((145, 129, 106), 8), ((155, 138, 112), 5), ((172, 153, 124), 2),
+          ((106, 88, 66), 6), ((120, 99, 73), 5), ((129, 92, 62), 2), ((142, 101, 70), 2), ((112, 74, 53), 1)]
 
 
 def linear(rgb):
@@ -129,9 +129,9 @@ def make_pebbles():
         co -= (co.min(0) + co.max(0)) / 2
         co /= np.abs(co).max(0)
         unit = co / np.linalg.norm(co, axis=1, keepdims=True)
-        co = co * 0.78 + unit * 0.22
+        co = co * 0.6 + unit * 0.4
         # Jak na zdjęciach: płaskie, mniej lub bardziej wydłużone; najdłuższy bok = 1.
-        co *= np.array((1, rng.uniform(0.62, 0.92), rng.uniform(0.27, 0.44))) * 0.5
+        co *= np.array((1, rng.uniform(0.62, 0.92), rng.uniform(0.21, 0.33))) * 0.5
         set_coords(mesh, co)
         bpy.data.objects.remove(ball)
         bpy.data.objects.remove(target)
@@ -212,7 +212,7 @@ def make_boulders():
             seed = rng.integers(1000)
             wave = layout.value_noise(co[:, 0] * 2.2 + seed, co[:, 1] * 2.2, 40 + i) - 0.5
             top = co[:, 2] / co[:, 2].max()
-            co[:, 2] *= [1.35, 1.4, 1.0][i]
+            co[:, 2] *= [0.95, 1.4, 1.0][i]
             co[:, 2] += top * wave * (0.0 if i == 0 else 0.22)
             co[:, 0] *= [1.0, 1.08, 0.92][i]
             co[:, 1] *= [1.0, 0.86, 1.05][i]
@@ -233,33 +233,41 @@ def make_branch():
 
 
 def make_tufts():
-    """Kępy suchej trawy o wysokości ok. 1; kolory od oliwkowej podstawy po złote czubki."""
+    """Kępy trawy o wysokości ok. 1: ciemna nasada, oliwkowy środek, złote i rdzawe czubki; źdźbła wygięte w łuk."""
     rng = np.random.default_rng(SEED + 2)
     material = bpy.data.materials.new("grass")
-    tips = [(214, 158, 82), (190, 126, 56), (168, 104, 44), (150, 116, 52), (222, 172, 104), (118, 108, 46)]
-    for name, blades, steps, width in [("tuft_0", 95, 6, 0.016), ("tuft_1", 95, 6, 0.016), ("tuft_2", 70, 6, 0.018),
-                                       ("tuft_far_0", 34, 3, 0.03), ("tuft_far_1", 34, 3, 0.03)]:
+    tips = [(212, 168, 100), (186, 130, 66), (156, 98, 46), (150, 126, 62), (222, 186, 126), (112, 112, 50)]
+    # Niskie poszycie między kępami: szerokie, oliwkowozielone, miejscami zeschnięte.
+    greens = [(108, 100, 44), (88, 86, 36), (134, 112, 54), (110, 84, 42), (152, 112, 60), (80, 78, 34)]
+    middles = [(150, 116, 54), (126, 104, 46), (166, 114, 52), (112, 100, 42), (142, 96, 44), (174, 132, 70)]
+    for name, blades, steps, width, reach in [
+            ("tuft_0", 150, 7, 0.0125, 0.15), ("tuft_1", 130, 7, 0.0125, 0.17), ("tuft_2", 105, 7, 0.014, 0.14),
+            ("tuft_far_0", 36, 3, 0.024, 0.17), ("tuft_far_1", 30, 4, 0.024, 0.2),
+            ("tuft_low_0", 34, 2, 0.05, 0.62), ("tuft_low_1", 30, 3, 0.085, 0.6)]:
+        low = name.startswith("tuft_low")
         verts, faces, colors = [], [], []
         for _ in range(blades):
-            a, r = rng.random() * math.tau, 0.17 * math.sqrt(rng.random())
+            a, r = rng.random() * math.tau, reach * math.sqrt(rng.random())
             x, y = math.cos(a) * r, math.sin(a) * r
             lean = a + rng.normal(0, 0.7)
-            height = rng.uniform(0.45, 1.0) * (1 - r * 1.2)
-            bend = rng.uniform(0.1, 0.75) * height * (0.5 + r * 3)
+            height = rng.uniform(0.35, 1.0) ** 0.8 * (1 - r * 0.2 / reach)
+            bend = (rng.uniform(0.75, 1.15) if rng.random() < 0.28 else rng.uniform(0.12, 0.8)) * height * (0.5 + r * 0.51 / reach)
             curl = rng.uniform(1.6, 2.8)
             side = lean + math.pi / 2 + rng.normal(0, 0.5)
             w = width * rng.uniform(0.7, 1.25)
-            tip = linear(tips[rng.integers(len(tips))]) * rng.uniform(0.55, 1.35)
+            tip = linear((greens if low else tips)[rng.integers(6)]) * rng.uniform(0.55, 1.35)
             root = linear((48, 38, 18)) * rng.uniform(0.6, 1.1)
+            middle = linear((greens if low else middles)[rng.integers(6)]) * rng.uniform(0.7, 1.2)
+            leafy = name == "tuft_low_1"
             base = len(verts)
             for k in range(steps + 1):
                 t = k / steps
                 out = bend * t ** curl
                 z = -0.08 + (height + 0.08) * (t - 0.22 * (bend / height) * t ** 3)
-                ww = w * (1 - t ** 1.7) * 0.5 + 0.0008
+                ww = w * (math.sin(math.pi * min(t * 0.9 + 0.05, 1)) if leafy else 1 - t ** 1.7) * 0.5 + (0.0035 if steps < 5 else 0.0014)
                 cx, cy = x + math.cos(lean) * out, y + math.sin(lean) * out
                 verts += [(cx - math.cos(side) * ww, cy - math.sin(side) * ww, z), (cx + math.cos(side) * ww, cy + math.sin(side) * ww, z)]
-                shade = root * (1 - t ** 0.7) + tip * t ** 0.7
+                shade = root + (middle - root) * min(t / 0.35, 1) if t < 0.35 else middle + (tip - middle) * ((t - 0.35) / 0.65) ** 0.8
                 colors += [(*shade, 1)] * 2
                 if k:
                     i = base + 2 * k
@@ -273,10 +281,16 @@ def make_tufts():
 
 
 def build_models():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    make_pebbles()
-    make_boulders()
-    make_branch()
+    if "models" in ARGS:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        make_pebbles()
+        make_boulders()
+        make_branch()
+    else:
+        # Sama trawa: kamienie zostają z ostatniej budowy.
+        bpy.ops.wm.open_mainfile(filepath=str(WORK / "props.blend"))
+        for o in [o for o in bpy.data.objects if o.name.startswith("tuft")]:
+            bpy.data.meshes.remove(o.data)
     make_tufts()
     bpy.ops.wm.save_as_mainfile(filepath=str(WORK / "props.blend"), compress=True)
     bpy.ops.export_scene.gltf(filepath=str(OUT / "props.glb"), export_format="GLB", export_yup=True,
@@ -320,6 +334,50 @@ def density_at(x, z):
     return np.where(inside, grid[i, j], outside)
 
 
+def undergrowth(items):
+    """Poszycie na brzegach i pod kępami; część kęp dostaje zielony odcień. Osobne losowanie nie rusza kamieni."""
+    rng = np.random.default_rng(SEED + 9)
+    boulders = [(i[1], i[3], i[5][0] * 0.42) for i in items if i[0].startswith(("boulder", "grey"))]
+    spots = []
+    for n, (name, x, y, z, q, s, c) in enumerate(items):
+        if name.startswith("tuft_far"):
+            # Płaty zieleni, złota i rdzy zamiast jednego koloru; wysokość też nierówna.
+            patch = float(layout.value_noise(x * 0.8, z * 0.8, 71)) + rng.normal(0, 0.16)
+            tint = (0.6, 0.86, 0.6) if patch < 0.36 else (0.95, 0.74, 0.62) if patch > 0.72 else (1.05, 1.02, 0.95)
+            grow = rng.uniform(0.7, 1.2)
+            items[n] = (name, x, y, z, q, tuple(v * grow for v in s), tuple(np.array(c) * tint))
+        elif name in ("tuft_0", "tuft_1", "tuft_2"):
+            spots.append((x, z, 0.16))
+            items[n] = (name, x, y, z, q, s, tuple(np.array(c) * (0.85, 0.72, 0.6)))
+    placed = {}
+    z = 0.8 - 22 * rng.random(30000) ** 1.4
+    half = 0.85 * view_depth(0, z) * 1.3
+    x = rng.uniform(-half, half)
+    d = layout.inland(x, z) + rng.normal(0, 0.05, len(x))
+    for px, pz in zip(x[d > 0.0].tolist(), z[d > 0.0].tolist()):
+        gap = 0.17 + 0.014 * max(0.0, -pz - 3)
+        cx, cz = int(px // gap_cell), int(pz // gap_cell)
+        near = [p for i in range(cx - 1, cx + 2) for j in range(cz - 1, cz + 2) for p in placed.get((i, j), ())]
+        if any((px - a) ** 2 + (pz - b) ** 2 < gap * gap for a, b in near):
+            continue
+        if any(math.hypot(px - a, pz - b) < r for a, b, r in boulders):
+            continue
+        placed.setdefault((cx, cz), []).append((px, pz))
+        spots.append((px, pz, rng.uniform(0.2, 0.36) * (1 + 0.03 * max(0.0, -pz - 3))))
+        if len(spots) >= 1400:
+            break
+    out = []
+    for px, pz, tall in spots:
+        turn = Euler((0, 0, rng.random() * math.tau)).to_quaternion()
+        tone = rng.uniform(0.6, 1.15) * np.array((rng.uniform(0.85, 1.25), 1, rng.uniform(0.8, 1.05)))
+        out.append((f"tuft_low_{rng.integers(2)}", px, float(layout.height(px, pz)), pz, turn, (tall * 1.15, tall * 1.15, tall), tuple(tone)))
+    print("PLACED poszycie:", len(out))
+    return out
+
+
+gap_cell = 0.45
+
+
 def drop_overlaps(items, half_size, limit=0.14):
     """Usuwa mniejszy kamień z każdej pary, której obrysy zachodzą na siebie mocniej niż limit."""
     stones = [i for i, item in enumerate(items) if item[0].startswith("pebble")]
@@ -334,9 +392,9 @@ def drop_overlaps(items, half_size, limit=0.14):
     for n, i in enumerate(stones):
         for j in stones[n + 1:]:
             dx, dz = items[j][1] - items[i][1], items[j][3] - items[i][3]
-            if dx > 0.3 or i in gone:
+            if dx > 0.4 or i in gone:
                 break
-            if j in gone or abs(dz) > 0.3:
+            if j in gone or abs(dz) > 0.4:
                 continue
             angle = math.atan2(-dz, dx)
             if math.hypot(dx, dz) < (1 - limit) * (radius(i, angle) + radius(j, angle)):
@@ -437,13 +495,13 @@ def build_placement():
     probability /= probability.sum()
     palette = np.array([linear(c) for c, _ in COLORS])
     # Kamienie ze zdjęcia są przybrudzone mułem: wszystkie odcienie ciągną do wspólnego brązu.
-    palette = palette * 0.68 + linear((112, 96, 74)) * 0.32
+    palette = palette * 0.7 + linear((114, 97, 74)) * 0.3
     shapes = [coords(bpy.data.objects[f"pebble_{i}_0"].data) for i in range(SHAPES)]
     half_size = [np.ptp(s, axis=0) / 2 for s in shapes]
     stats = {}
-    for low, high, wanted, near, far, power in [(0.20, 0.29, 45, 2.6, -9, 1.0), (0.15, 0.28, 1700, -5.0, -21, 0.7),
-                                                (0.12, 0.19, 800, 3.4, -9, 1.3), (0.08, 0.12, 2500, 3.6, -8, 1.1),
-                                                (0.045, 0.08, 3600, 3.6, -4.5, 0.9)]:
+    for low, high, wanted, near, far, power in [(0.20, 0.27, 380, 3.2, -9, 0.9), (0.18, 0.31, 1600, -5.0, -21, 0.7),
+                                                (0.145, 0.20, 1900, 3.4, -9, 0.9), (0.09, 0.145, 2300, 3.6, -8, 0.9),
+                                                (0.05, 0.09, 2200, 3.6, -4.5, 0.9)]:
         placed = 0
         # Losowanie w układzie kadru: równomiernie na ekranie, więc w głębi kamienie są rzadsze na metr.
         tries = wanted * 16
@@ -453,7 +511,7 @@ def build_placement():
         good = (layout.inland(xs, zs) < 0.15) & (rng.random(tries) < chance)
         # Na zdjęciu kamienie leżą kępami: ciasno, a obok luźno z prześwitami mułu.
         clump = np.clip(density_at(xs, zs) * 0.55 + layout.value_noise(xs * 2.1, zs * 2.1, 61) * 0.75, 0, 1)
-        gaps = 0.97 + 1.1 * (1 - layout.smooth(0.3, 0.75, clump))
+        gaps = 0.95 + 0.6 * (1 - layout.smooth(0.3, 0.75, clump))
         for x, z, gap in zip(xs[good].tolist(), zs[good].tolist(), gaps[good].tolist()):
             s = low + (high - low) * rng.random() ** 1.6
             k = int(rng.integers(SHAPES))
@@ -478,7 +536,7 @@ def build_placement():
             y = min(y, rim + 0.66 * hz)  # Żaden brzeg nie wisi nad ziemią.
             pixels = s / units_per_pixel(x, z) * 1080 / layout.H
             lod = 0 if pixels > 52 else 1 if pixels > 24 else 2
-            tone = palette[rng.choice(len(palette), p=probability)] * rng.uniform(0.5, 1.4) * rng.uniform(0.97, 1.03, 3)
+            tone = palette[rng.choice(len(palette), p=probability)] * rng.uniform(0.62, 1.12) * rng.uniform(0.97, 1.03, 3)
             items.append((f"pebble_{k}_{lod}", x, y, z, q, (s, s, s), tuple(tone)))
             occupy(x, z, r)
             placed += 1
@@ -487,6 +545,7 @@ def build_placement():
         stats[f"{low}-{high}"] = placed
 
     items = drop_overlaps(items, half_size)
+    items += undergrowth(items)
     groups = {}
     for model, x, y, z, q, s, c in items:
         # Skala Blendera (x, y, z) to w grze (x, z, y).
@@ -591,7 +650,7 @@ def build_shadow():
     print("SHADOW", w, h, "średnio", round(float(ratio.mean()), 2), flush=True)
 
 
-if "models" in ARGS:
+if "models" in ARGS or "tufts" in ARGS:
     build_models()
 else:
     bpy.ops.wm.open_mainfile(filepath=str(WORK / "props.blend"))

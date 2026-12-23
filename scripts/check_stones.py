@@ -28,11 +28,11 @@ worst, count = 0.0, 0
 order = np.argsort(x)
 for n, i in enumerate(order):
     for j in order[n + 1:]:
-        if x[j] - x[i] > 0.3:
+        if x[j] - x[i] > 0.4:
             break
         dx, dz = x[j] - x[i], z[j] - z[i]
         dist = np.hypot(dx, dz)
-        if dist > 0.3:
+        if dist > 0.4:
             continue
         def radius(k):
             t = np.arctan2(-dz, dx) - turn[k]

@@ -57,9 +57,9 @@ function createMaterials(grain: THREE.Texture) {
         vec3 n = normalize(vNormalW);
         vec2 p = vLocal.xz * 0.55 + vWorld.xz * 0.02 + vColor.rg * 3.0 + vLocal.y * 0.4;
         float soft = texture2D(uMap, p).r - 0.5, fine = texture2D(uMap, p * 5.0).r - 0.5;
-        vec3 color = vColor * (1.0 + soft * 0.9 + fine * 0.9);
+        vec3 color = vColor * (1.0 + soft * 0.6 + fine * 0.8);
         // Przy ziemi kamień jest zasłonięty przez podłoże i sąsiadów.
-        float open = smoothstep(-0.09, 0.13, vLocal.y);
+        float open = smoothstep(-0.075, 0.1, vLocal.y);
         gl_FragColor = vec4(grade(color * daylight(n) * mix(0.3, 1.12, open), vWorld.z), 1.0);${END}
       }`,
   });
@@ -83,7 +83,7 @@ function createMaterials(grain: THREE.Texture) {
       world.x += k * k * 0.035 * sin(uTime * 1.1 + world.x * 0.9 + world.z * 0.6);
       world.z += k * k * 0.02 * sin(uTime * 0.8 + world.x * 0.5);`),
     fragmentShader: `${FRAGMENT_HEAD}
-      void main() { gl_FragColor = vec4(grade(vColor * 0.85, 0.0), 1.0);${END} }`,
+      void main() { gl_FragColor = vec4(grade(vColor * mix(0.55, 1.6, abs(dot(normalize(vNormalW), uSun))), 0.0), 1.0);${END} }`,
   });
   return { stone, textured, grass, time };
 }
