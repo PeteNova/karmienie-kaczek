@@ -402,7 +402,10 @@ def pixels_of(image):
 
 def make_stump():
     """Wyschnięty pień z korzeniami: model z Tripo ze zdjęcia art/images/sun-bleached driftwood.jpeg."""
-    mesh = decimate(import_meshes(SRC / "tripo/driftwood.glb")[0], 9000)
+    source = import_meshes(SRC / "tripo/driftwood.glb")[0]
+    # Siatka z Tripo jest rozcięta na szwach tekstury: bez zespawania upraszczanie otwiera w nich dziury.
+    weld(source)
+    mesh = decimate(source, 9000)
     px = pixels_of(image_of(mesh))[::2, ::2]
     mesh.materials.clear()
     mesh.materials.append(textured("driftwood", px))
@@ -679,8 +682,15 @@ def build_placement():
         x, z = pixel_to_terrain(px, py)
         s = wide * units_per_pixel(x, z) * 1.12  # część szerokości schodzi pod ziemię
         q = Euler((0, 0, math.radians(turn))).to_quaternion()
-        y = ground(x, z, s * 0.45) - s * 0.05
-        items.append((model, x, y, z, q, (s, s, s), (0.7, 0.68, 0.64) if model.startswith("grey") else (0.86, 0.85, 0.82)))
+        foot = ground(x, z, s * 0.45)
+        y, tall = foot - s * 0.05, s
+        # Na płyciźnie i głębiej głaz sięga dna, a wierzch i tak wystaje nad wodę (y = 0).
+        height = coords(bpy.data.objects[model].data)[:, 2]
+        low, high = float(height.min()), float(height.max())
+        if y + high * s < 0.24 * s:
+            tall = (0.24 * s - foot + 0.02) / (high - low)
+            y = foot - 0.02 - low * tall
+        items.append((model, x, y, z, q, (s, s, tall), (0.7, 0.68, 0.64) if model.startswith("grey") else (0.86, 0.85, 0.82)))
         occupy(x, z, s * 0.43)
 
     # Gałęzie ze scene_2.jpeg: środek, długość na zdjęciu i kierunek.
@@ -694,6 +704,8 @@ def build_placement():
         y = float((layout.height(x + world[:, 0], z - world[:, 1]) - world[:, 2]).max())
         gaps = np.sort(world[:, 2] + y - layout.height(x + world[:, 0], z - world[:, 1]))
         y -= float(gaps[int(len(gaps) * 0.06)])
+        # Zalana gałąź wypływa: górna część zostaje nad wodą.
+        y = max(y, -float(np.quantile(world[:, 2], 0.55)))
         items.append(("branch", x, y, z, q, (s, s, s), (1, 1, 1)))
         for t in (-0.35, -0.12, 0.12, 0.35):
             p = q @ Vector((0, t * s, 0))
@@ -708,7 +720,9 @@ def build_placement():
         gaps = world[:, 2] - layout.height(x + world[:, 0], z - world[:, 1])
         # Wciśnięte w muł: poniżej ziemi zostaje kilkanaście procent siatki.
         y = -float(np.sort(gaps)[int(len(gaps) * (0.05 if model == "stump" else 0.2))])
-        items.append((model, x, y, z, q, (s, s, s), (0.74, 0.65, 0.54) if model == "stump" else (1.25, 1.15, 1.0)))
+        # Zalana kłoda wypływa; zajęte miejsca liczą się jak dla leżącej na dnie, więc kamienie zostają na miejscu.
+        lift = max(y, -float(np.quantile(world[:, 2], 0.45))) if model == "log" else y
+        items.append((model, x, lift, z, q, (s, s, s), (0.74, 0.65, 0.54) if model == "stump" else (1.25, 1.15, 1.0)))
         low = world[(gaps + y > -0.05) & (gaps + y < 0.1)]
         for cx, cy in {(round(a / 0.08), round(b / 0.08)) for a, b in low[:, :2]}:
             occupy(x + cx * 0.08, z - cy * 0.08, 0.05)
@@ -740,7 +754,10 @@ def build_placement():
         spread = rng.uniform(0.9, 1.25)
         name = f"tuft_far_{rng.integers(2)}" if far else f"tuft_{rng.integers(3)}"
         tone = rng.uniform(0.8, 1.15) * np.array((1, rng.uniform(0.93, 1.05), rng.uniform(0.85, 1.05)))
-        items.append((name, x, ground(x, z, 0.1), z, turn, (tall * spread, tall * spread, tall), tuple(tone)))
+        foot = ground(x, z, 0.1)
+        # Kępa stojąca w wodzie przy kamerze musi z niej wystawać.
+        high = max(tall, 0.4 - foot) if z > -3 else tall
+        items.append((name, x, foot, z, turn, (tall * spread, tall * spread, high), tuple(tone)))
 
     for px, py, tall in [(52, 648, 165), (18, 640, 150), (88, 652, 120), (1292, 668, 175), (1325, 640, 150), (1262, 672, 120),
                          (366, 90, 62), (378, 91, 48), (95, 112, 75), (110, 108, 60), (1160, 88, 66), (1178, 90, 55), (1212, 80, 52)]:
@@ -754,7 +771,7 @@ def build_placement():
         z = 0.5 - 24 * rng.random() ** 1.3
         half = 0.85 * view_depth(0, z) * 1.35
         x = rng.uniform(-half, half)
-        d = float(layout.inland(x, z))
+        d = float(layout.inland_sides(x, z))
         if d < 0.02 or rng.random() > layout.smooth(0.0, 0.5, d) * 0.9 + 0.1 or not free(x, z, 0.09):
             continue
         tuft(x, z, rng.uniform(0.4, 0.95), True)
@@ -781,7 +798,7 @@ def build_placement():
         zs = near - (near - far) * rng.random(tries) ** 1.5
         xs = rng.uniform(-1, 1, tries) * (0.83 * view_depth(0, zs) * 1.12 + 0.2)
         chance = np.maximum(density_at(xs, zs) ** power * (1 - 0.9 * layout.mud(xs, zs)), 0.03)
-        good = (layout.inland(xs, zs) < 0.15) & (rng.random(tries) < chance)
+        good = (layout.inland_sides(xs, zs) < 0.15) & (rng.random(tries) < chance)
         # Na zdjęciu kamienie leżą kępami: ciasno, a obok luźno z prześwitami mułu.
         clump = np.clip(density_at(xs, zs) * 0.55 + layout.value_noise(xs * 2.1, zs * 2.1, 61) * 0.75, 0, 1)
         gaps = 0.95 + 0.6 * (1 - layout.smooth(0.3, 0.75, clump))
@@ -818,6 +835,23 @@ def build_placement():
         stats[f"{low}-{high}"] = placed
 
     items = drop_overlaps(items, half_size)
+
+    # Drugi brzeg: gęste kępy i kilka szarych głazów przy samej wodzie; osobne losowanie.
+    bank = np.random.default_rng(SEED + 21)
+    for _ in range(750):
+        x = bank.uniform(-19, 19)
+        z = float(layout.far_shore(x)) + 0.15 - 6.0 * bank.random() ** 1.6
+        if float(layout.inland_sides(x, z)) > 0.3:
+            continue
+        tall, spread = bank.uniform(0.45, 1.1), bank.uniform(1.0, 1.5)
+        tone = bank.uniform(0.75, 1.2) * np.array((1, bank.uniform(0.85, 1.05), bank.uniform(0.75, 1.05)))
+        items.append((f"tuft_far_{bank.integers(2)}", x, float(layout.height(x, z)), z,
+                      Euler((0, 0, bank.random() * math.tau)).to_quaternion(), (tall * spread, tall * spread, tall), tuple(tone)))
+    for i, x in enumerate((-8.5, -5.2, -3.9, 1.8, 5.6, 7.0, 10.0)):
+        z = float(layout.far_shore(x)) + bank.uniform(0.0, 0.3)
+        s = bank.uniform(0.6, 1.4)
+        items.append((f"grey_{i % 3}", x, max(float(layout.height(x, z)), -0.12) - 0.04, z,
+                      Euler((0, 0, bank.random() * math.tau)).to_quaternion(), (s, s, s), (0.7, 0.68, 0.64)))
     items += undergrowth(items)
     items += litter(items)
     groups = {}

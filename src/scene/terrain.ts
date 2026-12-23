@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GRADE_GLSL } from './grade.ts';
 import { createCloudTexture } from './sky.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
+import { WET_GLSL, waterUniforms } from './wet.ts';
 
 /** Bok kafla podłoża w jednostkach gry; to samo w art/blender/build_terrain.py. */
 const TILE = 2;
@@ -30,7 +31,7 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
   mesh.geometry.setAttribute('weights', mesh.geometry.getAttribute('_weights'));
   mesh.geometry.deleteAttribute('_weights');
   mesh.material = new THREE.ShaderMaterial({
-    uniforms: { uMud: { value: tiles[0] }, uSand: { value: tiles[1] }, uGravel: { value: tiles[2] }, uShadow: { value: shadow }, uNoise: { value: createCloudTexture(256) }, ...sunUniforms },
+    uniforms: { uMud: { value: tiles[0] }, uSand: { value: tiles[1] }, uGravel: { value: tiles[2] }, uShadow: { value: shadow }, uNoise: { value: createCloudTexture(256) }, ...sunUniforms, ...waterUniforms },
     vertexShader: /* glsl */ `
       attribute vec4 weights; // światło, muł, żwir, ląd
       varying vec4 vWeights;
@@ -48,6 +49,7 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
       varying vec3 vWorld;
       ${GRADE_GLSL}
       ${SUN_GLSL}
+      ${WET_GLSL}
       void main() {
         vec2 p = vWorld.xz;
         vec2 uv = p / ${TILE.toFixed(1)};
@@ -83,7 +85,7 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
         float open = mix(0.8, max(texture2D(uShadow, s).r, 0.2), edge.x * edge.y);
         // Kafle mają słońce w sobie; tu odejmuje się je tam, gdzie pada cień.
         vec3 daylit = vec3(0.34, 0.35, 0.37) * open + vec3(0.98, 0.89, 0.75) * vWeights.x * sunlit(vWorld + vec3(0.0, 0.012, 0.0)) * mix(0.6, 1.0, open);
-        gl_FragColor = vec4(grade(color * daylit, p.y), 1.0);
+        gl_FragColor = vec4(grade(wetColor(color, aboveWater(vWorld)) * daylit, p.y), 1.0);
         #include <colorspace_fragment>
       }`,
   });

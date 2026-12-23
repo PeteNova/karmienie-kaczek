@@ -1,11 +1,14 @@
 // Podgląd budowanej sceny z kamery gry (tylko serwer deweloperski): /scene.html
-// ?goly=1 sam teren; ?widok=bok pokazuje rzeźbę z ukosa, ?siatka=1 siatkę modelu, ?pomiar=1 mierzy kl./s, ?wprost=1 bez zapamiętanego obrazu.
+// ?goly=1 sam teren; ?widok=bok pokazuje rzeźbę z ukosa, ?siatka=1 siatkę modelu, ?pomiar=1 mierzy kl./s, ?wprost=1 bez zapamiętanego obrazu,
+// ?sucho=1 bez wody. Kliknięcie w wodę robi krąg.
 import * as THREE from 'three';
+import { createPondWater } from '../scene/pond-water.ts';
 import { loadScenery } from '../scene/scenery.ts';
 import { createStill } from '../scene/still.ts';
 import { castSunShadows } from '../scene/sunlight.ts';
 import { loadTerrain } from '../scene/terrain.ts';
 import { frameCamera } from '../scene/view.ts';
+import { waterUniforms } from '../scene/wet.ts';
 
 const query = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -17,7 +20,10 @@ scene.add(terrain);
 const scenery = query.has('goly') ? undefined : await loadScenery();
 if (scenery) scene.add(scenery.root);
 castSunShadows(renderer, scene);
+if (query.has('sucho') || query.has('goly')) waterUniforms.uWater.value = -100;
 const still = createStill(renderer, scene);
+const water = query.has('sucho') || query.has('goly') ? undefined : createPondWater(renderer, scene, still);
+if (water) scene.add(water.mesh);
 if (query.has('siatka')) (terrain.material as THREE.ShaderMaterial).wireframe = true;
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);
@@ -29,6 +35,7 @@ const resize = () => {
     camera.lookAt(0.5, -0.5, -4.5);
   }
   still.refresh(camera);
+  water?.refresh(camera);
   console.info('nieruchome: trójkąty', renderer.info.render.triangles, 'wywołania', renderer.info.render.calls);
   if (query.has('wprost')) {
     // Do porównania: wszystko rysowane wprost na ekran, bez zapamiętanego obrazu.
@@ -39,9 +46,17 @@ const resize = () => {
 };
 const draw = (seconds: number) => {
   scenery?.update(seconds);
+  water?.update(seconds);
   still.render(camera);
 };
 addEventListener('resize', resize);
+addEventListener('pointerdown', (e) => {
+  const ray = new THREE.Raycaster();
+  camera.layers.enableAll();
+  ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), camera);
+  const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  if (at) water?.ripple(at, 0.8);
+});
 resize();
 console.info('co klatkę: trójkąty', renderer.info.render.triangles, 'wywołania', renderer.info.render.calls);
 if (query.has('pomiar')) {
@@ -57,4 +72,7 @@ if (query.has('pomiar')) {
     renderer.setAnimationLoop(null);
     document.documentElement.dataset.ready = '1';
   });
-} else document.documentElement.dataset.ready = '1';
+} else {
+  document.documentElement.dataset.ready = '1';
+  renderer.setAnimationLoop((now) => draw(now / 1000));
+}

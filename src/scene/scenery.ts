@@ -7,6 +7,7 @@ import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
 import { LIVE_LAYER } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
+import { WET_GLSL, waterUniforms } from './wet.ts';
 
 /** Liczby na instancję: położenie 3, obrót 4, skala 3, kolor 3. */
 const STRIDE = 13;
@@ -45,12 +46,13 @@ const FRAGMENT_HEAD = /* glsl */ `
   varying vec2 vUv2;
   varying float vSeed;
   ${GRADE_GLSL}
-${SUN_GLSL}`;
+${SUN_GLSL}
+${WET_GLSL}`;
 const END = /* glsl */ `
     #include <colorspace_fragment>`;
 
 function createMaterials(grain: THREE.Texture) {
-  const uniforms = (map: THREE.Texture) => ({ uMap: { value: map }, ...sunUniforms, uTime: time });
+  const uniforms = (map: THREE.Texture) => ({ uMap: { value: map }, ...sunUniforms, ...waterUniforms, uTime: time });
   const time = { value: 0 };
   const stone = new THREE.ShaderMaterial({
     uniforms: uniforms(grain),
@@ -80,8 +82,10 @@ function createMaterials(grain: THREE.Texture) {
         // Nierówna powierzchnia załamuje światło.
         n = normalize(n + vec3(soft, 0.0, fine) * 0.45);
         float open = smoothstep(-0.075, 0.1, vLocal.y);
-        vec3 light = daylight(n, sunlit(vWorld + normalize(vNormalW) * 0.012), mix(0.35, 1.0, open));
-        gl_FragColor = vec4(grade(color * light, vWorld.z), 1.0);${END}
+        float sun = sunlit(vWorld + normalize(vNormalW) * 0.012);
+        float h = aboveWater(vWorld);
+        vec3 light = daylight(n, sun, mix(0.35, 1.0, open));
+        gl_FragColor = vec4(grade(wetColor(color, h) * light + wetGloss(vWorld, n, h, sun), vWorld.z), 1.0);${END}
       }`,
   });
   const textured = (map: THREE.Texture, baked: number, tone: number) => new THREE.ShaderMaterial({
@@ -92,8 +96,11 @@ function createMaterials(grain: THREE.Texture) {
         vec3 color = texture2D(uMap, vUv2).rgb * vColor * ${tone.toFixed(2)};
         // Tekstury z Tripo mają już część światła ze zdjęcia.
         vec3 n = normalize(vNormalW);
-        vec3 light = mix(daylight(n, sunlit(vWorld + n * 0.012), 1.0), vec3(0.8), ${baked.toFixed(2)});
-        gl_FragColor = vec4(grade(color * light * mix(0.5, 1.0, smoothstep(0.02, 0.16, vLocal.y)), 0.0), 1.0);${END}
+        float sun = sunlit(vWorld + n * 0.012);
+        float h = aboveWater(vWorld);
+        vec3 light = mix(daylight(n, sun, 1.0), vec3(0.8), ${baked.toFixed(2)});
+        color = wetColor(color, h) * light * mix(0.5, 1.0, smoothstep(0.02, 0.16, vLocal.y));
+        gl_FragColor = vec4(grade(color + wetGloss(vWorld, n, h, sun), 0.0), 1.0);${END}
       }`,
   });
   const grass = new THREE.ShaderMaterial({
@@ -154,10 +161,12 @@ function createMaterials(grain: THREE.Texture) {
         float wet = 1.0 - smoothstep(0.15, 0.28, edge);
         color = mix(color, color * vec3(0.3, 0.29, 0.22), wet);
         float sun = sunlit(vWorld + n * 0.014);
+        float h = aboveWater(vWorld) - (patchy - 0.22) * 0.06;
+        color = wetColor(color, h);
         vec3 light = daylight(bumped, sun, mix(0.4, 1.0, smoothstep(0.0, 0.2, vLocal.y)));
         vec3 view = normalize(cameraPosition - vWorld);
         float gloss = pow(max(dot(reflect(-uSun, bumped), view), 0.0), 18.0) * sun * (0.015 + wet * 0.12);
-        gl_FragColor = vec4(grade(color * light + gloss, vWorld.z), 1.0);${END}
+        gl_FragColor = vec4(grade(color * light + gloss + wetGloss(vWorld, bumped, h, sun), vWorld.z), 1.0);${END}
       }`,
   });
   const moss = new THREE.ShaderMaterial({
@@ -250,6 +259,15 @@ export async function loadScenery(): Promise<Scenery> {
       shared.set(map, material);
     }
     restoreScale(source);
+    // Trawa w głębi stoi (rysowana raz), kołysze się tylko ta bliżej kamery.
+    const groups = material === materials.grass
+      ? [rows.filter((_, i) => rows[i - (i % STRIDE) + 2]! > -10), rows.filter((_, i) => rows[i - (i % STRIDE) + 2]! <= -10)]
+      : [rows];
+    groups.forEach((group, far) => {
+      if (group.length) add(source, material, group, material === materials.grass && !far);
+    });
+  });
+  function add(source: THREE.Mesh, material: THREE.ShaderMaterial, rows: number[], moves: boolean): void {
     const count = rows.length / STRIDE;
     const mesh = new THREE.InstancedMesh(source.geometry, material, count);
     const colors = new Float32Array(count * 3);
@@ -265,8 +283,8 @@ export async function loadScenery(): Promise<Scenery> {
     mesh.name = source.name;
     mesh.frustumCulled = false;
     // Trawa się kołysze, reszta stoi.
-    if (material === materials.grass) mesh.layers.set(LIVE_LAYER);
+    if (moves) mesh.layers.set(LIVE_LAYER);
     root.add(mesh);
-  });
+  }
   return { root, update: (time) => { materials.time.value = time; } };
 }
