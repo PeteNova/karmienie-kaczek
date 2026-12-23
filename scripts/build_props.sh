@@ -5,5 +5,8 @@ set -e
 cd "$(dirname "$0")/.."
 BLENDER="${BLENDER:-/c/Program Files/Blender Foundation/Blender 5.2/blender.exe}"
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python art/blender/build_props.py -- ${STAGES:-models place shadow} "$@"
-npx gltf-transform webp public/assets/v2/props.glb public/assets/v2/props.glb --quality 88
-npx gltf-transform meshopt public/assets/v2/props.glb public/assets/v2/props.glb
+# Kompresja tylko po świeżym eksporcie modeli: powtórzona psułaby tekstury.
+case "${STAGES:-models}" in *models*)
+  npx gltf-transform webp public/assets/v2/props.glb public/assets/v2/props.glb --quality 88
+  npx gltf-transform meshopt public/assets/v2/props.glb public/assets/v2/props.glb
+esac
