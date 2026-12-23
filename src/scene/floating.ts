@@ -94,7 +94,12 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     for (let i = 0; i < count; i++) {
       const angle = random() * Math.PI * 2;
       const r = Math.sqrt(random());
-      const [x, z] = onWater(px + Math.cos(angle) * r * rx, py + Math.sin(angle) * r * ry);
+      let u = px + Math.cos(angle) * r * rx;
+      let v = py + Math.sin(angle) * r * ry;
+      // Lewy przedni głaz (elipsa w pikselach zdjęcia): liść odpływa na wodę obok, zamiast w nim tkwić.
+      const inRock = 1 - ((v - 1240) / 190) ** 2;
+      if (inRock > 0 && Math.abs(u - 330) < 270 * Math.sqrt(inRock)) { u = 330 + 270 * Math.sqrt(inRock) + 30 + ((n * 83) % 170); v += ((n * 59) % 130) - 90; }
+      const [x, z] = onWater(u, v);
       places.set([x, z, random() * Math.PI * 2, random() * Math.PI * 2], n * 4);
       // Klony (pola 0-2) są na zdjęciu częstsze od dębu; w głębi liście są trochę większe, żeby nie ginęły.
       const tile = random() < 0.65 ? Math.floor(random() * 3) : 3 + Math.floor(random() * 5);
