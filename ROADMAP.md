@@ -5,8 +5,8 @@
 | 0 | assety i szkielet | zgoda na pobranie | gotowe (kaczkę ze Sketchfab pobiera użytkownik) |
 | 1 | grywalny prototyp | jedna akcja do nakarmienia w każdym trybie | gotowe (tylko emulacja) |
 | 2 | próba wyglądu | akceptacja wyglądu i 30 kl./s | gotowe |
-| 3 | pełna scena | kaczki pasują do sceny | gotowe, czeka na ocenę użytkownika |
-| 4 | dźwięk i odporność na dziecko | 2 min losowych działań bez błędu | - |
+| 3 | pełna scena | kaczki pasują do sceny | gotowe |
+| 4 | dźwięk i odporność na dziecko | 2 min losowych działań bez błędu | gotowe w emulacji |
 | 5 | wydajność i wydanie | kryteria z PLAN.md, pkt 6 | - |
 
 ## Sprawdzenia
@@ -46,6 +46,15 @@ Znane braki: liście lilii są płaskie; chmury i niebo są generowane, nie foto
   renderujemy najwyżej ok. 1,45 mln pikseli (bez limitu przy 1920x1080 było 28 kl./s).
 
 Nie sprawdzono: płynności animacji w ruchu na oko, zwykłego okna przeglądarki, pracy na baterii.
+
+**Etap 4, 2026-12-23:**
+- 2 minuty losowego wejścia (676 akcji: klawisze, mysz, wiele palców, rysik, kółko, rogi): bez błędów,
+  gra działa i dalej karmi (`FUZZ=1 node scripts/check.mjs`, Chrome bez okna);
+- ustawienia rodzica: przytrzymaj prawy górny róg przez 3 s;
+- poprawiona samica: tułów wypoziomowany, ogon nad wodą.
+
+Nie sprawdzono: brzmienia i głośności (nikt tego nie odsłuchał), pełnego ekranu i blokady Esc
+(tryb bez okna ich nie włącza), prawdziwego dotyku i rysika.
 
 ## Po wydaniu: kolejne scenerie
 

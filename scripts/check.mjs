@@ -1,6 +1,7 @@
 // Bramka i pomiary w Chrome/Edge bez okna (CDP, bez dodatkowych pakietów).
 // Wymaga działającego serwera deweloperskiego: npm run dev
 // Użycie: node scripts/check.mjs [folder-na-zrzuty]
+// FUZZ=1: tylko bramka etapu 4 (2 minuty losowego wejścia i ustawienia rodzica).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -157,11 +158,83 @@ const fps = () => run(`(async () => { const a = game.frames(), t = performance.n
   await new Promise(r => setTimeout(r, 5000));
   return +((game.frames() - a) / (performance.now() - t) * 1000).toFixed(1); })()`);
 
+/** Losowe klawisze, kliknięcia, przeciąganie, wiele palców, kółko, rogi ekranu. */
+async function fuzz(seconds) {
+  const w = 1366, h = 768, end = Date.now() + seconds * 1000;
+  const rand = (n) => Math.floor(Math.random() * n);
+  const point = () => ({ x: rand(w), y: rand(h) });
+  const keys = [['KeyA', 'a', 65], ['Space', ' ', 32], ['Enter', 'Enter', 13], ['ArrowLeft', 'ArrowLeft', 37],
+    ['ArrowUp', 'ArrowUp', 38], ['Escape', 'Escape', 27], ['Tab', 'Tab', 9], ['Digit0', '0', 48], ['Backspace', 'Backspace', 8]];
+  let actions = 0;
+  while (Date.now() < end) {
+    const kind = rand(6);
+    const { x, y } = point();
+    if (kind === 0) {
+      for (let i = rand(6); i >= 0; i--) {
+        const [code, keyName, vk] = keys[rand(keys.length)];
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', code, key: keyName, windowsVirtualKeyCode: vk, modifiers: rand(8) === 0 ? 2 : 0 });
+        if (rand(5)) await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: keyName, windowsVirtualKeyCode: vk });
+      }
+    } else if (kind === 1) {
+      const button = ['left', 'right', 'middle'][rand(3)];
+      await mouse('mousePressed', x, y, { button, clickCount: 1 + rand(2) });
+      for (let i = 0; i < rand(8); i++) await mouse('mouseMoved', rand(w), rand(h), { button, buttons: 1 });
+      await mouse('mouseReleased', x, y, { button });
+    } else if (kind === 2) {
+      const touchPoints = Array.from({ length: 1 + rand(5) }, (_, id) => ({ ...point(), id }));
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints.map((p) => ({ ...point(), id: p.id })) });
+      await send('Input.dispatchTouchEvent', { type: rand(5) ? 'touchEnd' : 'touchCancel', touchPoints: [] });
+    } else if (kind === 3) {
+      await mouse('mouseWheel', x, y, { deltaX: rand(400) - 200, deltaY: rand(800) - 400, modifiers: rand(2) ? 2 : 0 });
+    } else if (kind === 4) {
+      await mouse('mousePressed', w - 1 - rand(100), rand(100));
+      await sleep(rand(20) === 0 ? 3200 : rand(200));
+      await mouse('mouseReleased', w - 20, 20);
+    } else {
+      await mouse('mousePressed', x, y, { pointerType: 'pen', force: Math.random() });
+      await mouse('mouseReleased', x, y, { pointerType: 'pen' });
+    }
+    actions++;
+    await sleep(rand(120));
+  }
+  return actions;
+}
+
+async function gate4() {
+  await load(1366, 768);
+  // Róg przytrzymany 3 s otwiera ustawienia.
+  await mouse('mousePressed', 1340, 20);
+  await sleep(3300);
+  await mouse('mouseReleased', 1340, 20);
+  const opened = await run('game.panel.open()');
+  await shot('ustawienia');
+  await run(`document.querySelector('#parent button').click()`);
+  const before = await run('game.flock.eaten');
+  const actions = await fuzz(120);
+  await run(`document.getElementById('parent').close()`);
+  await sleep(3000);
+  const frames = await run('game.frames()');
+  await sleep(1000);
+  const alive = (await run('game.frames()')) - frames;
+  const eaten = await run('game.flock.eaten');
+  await MODES.spacja();
+  await sleep(4000);
+  const after = await run('game.flock.eaten');
+  const state = await run(`JSON.stringify({ dzwiek: game.sound.state, pliki: game.sound.loaded, ziarna: game.food.pellets.length,
+    przewiniecie: scrollX + scrollY, skala: visualViewport.scale, pelnyEkran: !!document.fullscreenElement })`);
+  console.log(`ustawienia z rogu: ${opened} | akcje: ${actions} | zjedzone: ${eaten - before} | klatki w 1 s: ${alive} | karmi po teście: ${after > eaten} | ${state}`);
+  return opened && alive > 10 && after > eaten && JSON.parse(state).pliki === 9;
+}
+
 const SIZES = [[1366, 768], [1920, 1080], [768, 1024]];
 try {
   mkdirSync(OUT, { recursive: true });
   let failed = false;
   let gpu = '';
+  if (process.env.FUZZ) {
+    await scenario('etap 4', async () => { failed = !(await gate4()); });
+  }
   if (process.env.SHOT_ONLY) {
     await scenario('podgląd', async () => {
       await load(1366, 768);
@@ -170,7 +243,7 @@ try {
       console.log('trójkąty:', await run('game.renderer.info.render.triangles'), 'wywołania:', await run('game.renderer.info.render.calls'));
     });
   }
-  for (const [name, act] of process.env.SHOT_ONLY ? [] : Object.entries(MODES)) {
+  for (const [name, act] of process.env.SHOT_ONLY || process.env.FUZZ ? [] : Object.entries(MODES)) {
     await scenario(name, async () => {
       await load(1366, 768);
       const start = Date.now();
@@ -182,7 +255,7 @@ try {
       console.log(`${name}: reakcja=${reacted} zjedzone=${eaten} po ${((Date.now() - start) / 1000).toFixed(1)} s`);
     });
   }
-  for (const [w, h] of process.env.SHOT_ONLY ? [] : SIZES) {
+  for (const [w, h] of process.env.SHOT_ONLY || process.env.FUZZ ? [] : SIZES) {
     await scenario(`${w}x${h}`, async () => {
       await load(w, h);
       await sleep(2000);

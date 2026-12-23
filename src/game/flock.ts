@@ -12,16 +12,24 @@ const STARTS: Point[] = [
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Flock {
-  readonly ducks: DuckBrain[];
+  /** Kaczki na wodzie; liczbę zmienia rodzic. */
+  ducks: DuckBrain[];
+  private readonly all: DuckBrain[];
 
   constructor(random: () => number = Math.random) {
-    this.ducks = STARTS.map((start) => {
+    this.all = STARTS.map((start) => {
       const duck = new DuckBrain(start, random);
       duck.heading = random() * Math.PI * 2;
       // Nie wszystkie reagują w tej samej chwili; rezerwująca reaguje najszybciej.
       duck.noticeTime = 0.1 + random() * 0.35;
       return duck;
     });
+    this.ducks = this.all;
+  }
+
+  setCount(count: number): void {
+    this.ducks = this.all.slice(0, Math.max(1, count));
+    for (const duck of this.all) duck.claim = null;
   }
 
   get eaten(): number {

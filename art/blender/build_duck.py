@@ -22,7 +22,8 @@ DUCKS = {
         neck=(-0.20, 0.06), mid=(-0.25, 0.15), head=(-0.27, 0.23), tail=0.27, water=-0.11),
     "female": dict(
         file="duck_mariana/mariana_mallard.glb", length=0.57,
-        neck=(-0.19, 0.04), mid=(-0.22, 0.18), head=(-0.22, 0.29), tail=0.27, water=-0.11),
+        neck=(-0.19, 0.04), mid=(-0.22, 0.18), head=(-0.22, 0.29), tail=0.27, water=-0.17,
+        level=15),
 }
 TRIANGLES = 12000
 
@@ -30,6 +31,30 @@ TRIANGLES = 12000
 def smooth(a, b, v):
     t = min(1.0, max(0.0, (v - a) / (b - a)))
     return t * t * (3 - 2 * t)
+
+
+def level_body(duck, spec):
+    """Model stoi z opuszczonym ogonem: obraca tułów do poziomu, a głowa zostaje prosto."""
+    angle = math.radians(spec.get("level", 0))
+    if not angle:
+        return
+
+    def turn(y, z, a):
+        return y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)
+
+    joints = {k: turn(*spec[k], angle) for k in ("neck", "mid", "head")}
+    base = spec["neck"][1]
+    top = spec["head"][1]
+    for v in duck.data.vertices:
+        # Udział głowy: rośnie od podstawy szyi do głowy, tylko z przodu modelu.
+        upper = smooth(base, top - 0.03, v.co.z) * (1 - smooth(-0.12, -0.02, v.co.y))
+        y, z = turn(v.co.y, v.co.z, angle)
+        py, pz = joints["mid"]
+        dy, dz = turn(y - py, z - pz, -angle * upper)
+        v.co.y, v.co.z = py + dy, pz + dz
+    head_y, head_z = turn(joints["head"][0] - joints["mid"][0], joints["head"][1] - joints["mid"][1], -angle)
+    joints["head"] = (joints["mid"][0] + head_y, joints["mid"][1] + head_z)
+    spec.update(joints)
 
 
 def load(spec):
@@ -53,6 +78,7 @@ def load(spec):
     centre = Vector([(min(p[i] for p in pts) + max(p[i] for p in pts)) / 2 for i in range(3)])
     duck.data.transform(__import__("mathutils").Matrix.Translation(-centre))
     duck.name = "duck"
+    level_body(duck, spec)
 
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")

@@ -174,8 +174,10 @@ export class Water {
   }
 
   setDucks(ducks: readonly { position: Point; heading: number }[]): void {
-    ducks.slice(0, DUCK_SLOTS).forEach((d, i) => {
-      this.uniforms.uDucks.value[i].set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
+    this.uniforms.uDucks.value.forEach((slot, i) => {
+      const d = ducks[i];
+      if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
+      else slot.set(999, 999, 0, 1);
     });
   }
 

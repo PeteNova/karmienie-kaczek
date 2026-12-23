@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DuckBrain } from '../src/game/duck-brain.ts';
 import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
+import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
+import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { Food, MAX_PELLETS } from '../src/game/food.ts';
 import { clampToPond, POND } from '../src/game/pond.ts';
 
@@ -79,4 +81,30 @@ test('przy wielu kępkach jedzą różne kaczki', () => {
   }
   run(flock, food, 8);
   assert.ok(flock.ducks.filter((d) => d.eaten > 0).length >= 3);
+});
+
+test('pokaz rusza po bezczynności i ustaje po działaniu dziecka', () => {
+  const demo = new Demo();
+  assert.equal(demo.update(DEMO_AFTER - 0.1), false);
+  assert.equal(demo.update(0.2), true);
+  assert.equal(demo.update(DEMO_EVERY - 1), false);
+  assert.equal(demo.update(1.1), true);
+  demo.touch();
+  assert.equal(demo.update(DEMO_EVERY), false);
+});
+
+test('uszkodzone ustawienia nie psują gry', () => {
+  assert.deepEqual(sanitize(null), DEFAULTS);
+  assert.deepEqual(sanitize('x'), DEFAULTS);
+  assert.deepEqual(sanitize({ volume: 9, ducks: 0, ambient: 'tak' }), { ...DEFAULTS, volume: 1, ducks: 1 });
+});
+
+test('mniejsze stado też zjada karmę', () => {
+  const food = new Food();
+  const flock = new Flock();
+  flock.setCount(1);
+  food.throwFood({ x: 2, z: -1 }, 1);
+  run(flock, food, 8);
+  assert.equal(flock.ducks.length, 1);
+  assert.equal(flock.eaten, 1);
 });

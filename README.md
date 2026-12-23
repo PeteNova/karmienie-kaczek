@@ -17,6 +17,7 @@ Pliki w `public/assets/` powstają z `art/source/`:
 ```
 python -I scripts/download_assets.py
 sh scripts/build_water.sh           # dno i rośliny; --final dla pełnej jakości
+blender --background --factory-startup --python art/blender/build_audio.py
 blender --background --factory-startup --python art/blender/build_duck.py
 npx gltf-transform meshopt public/assets/duck_male.glb public/assets/duck_male.glb
 npx gltf-transform meshopt public/assets/duck_female.glb public/assets/duck_female.glb
@@ -33,3 +34,10 @@ Kaczki wymagają ręcznie pobranych plików ze Sketchfab (ścieżki w `art/blend
 | `art/source/` | pobrane oryginały (poza gitem) |
 | `art/blender/` | skrypty Blendera (`blender --background --python`) |
 | `scripts/` | konwersje i narzędzia |
+
+## Dla rodzica
+
+Ustawienia (głośność, liczba kaczek, odgłosy, pokaz, pełny ekran, autorzy): przytrzymaj
+prawy górny róg ekranu przez 3 s. Przeglądarka nie zablokuje skrótów systemowych
+(klawisz Windows, Alt+Tab): na komputerze użyj trybu kiosku, np. `chrome --kiosk <adres>`,
+a na tablecie przypinania aplikacji lub „Dostępu nadzorowanego”.

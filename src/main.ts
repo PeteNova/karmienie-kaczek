@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { Sound } from './audio/sound.ts';
 import { DUCKS } from './config/models.ts';
+import { Demo } from './game/demo.ts';
 import { Flock } from './game/flock.ts';
 import { Food } from './game/food.ts';
 import { POND, type Point } from './game/pond.ts';
@@ -9,6 +11,9 @@ import { loadProps } from './scene/props.ts';
 import { createCloudTexture, createSkyEnvironment, SUN } from './scene/sky.ts';
 import { PelletView } from './scene/pellets.ts';
 import { Water } from './scene/water.ts';
+import { setupGuard } from './ui/guard.ts';
+import { setupParentPanel } from './ui/parent-panel.ts';
+import { loadSettings } from './ui/settings.ts';
 
 /** Ok. 1600x900. */
 const MAX_PIXELS = 1_450_000;
@@ -87,9 +92,32 @@ async function start(): Promise<void> {
     return { x: camera.position.x + d.x * 20, z: POND.cz - 20 };
   };
 
-  const splash = (p: Point) => water.ripple(p, 0.55);
+  const settings = loadSettings();
+  const sound = new Sound();
+  const demo = new Demo();
+  const applySettings = () => {
+    sound.settings(settings.volume, settings.ambient);
+    flock.setCount(settings.ducks);
+    ducks.forEach((duck, i) => { duck.root.visible = i < settings.ducks; });
+    if (!settings.fullscreen && document.fullscreenElement) void document.exitFullscreen();
+  };
+  applySettings();
+  setupGuard(settings, () => {
+    sound.unlock();
+    demo.touch();
+  });
+  const panel = setupParentPanel(settings, applySettings);
+
+  const splash = (p: Point) => {
+    water.ripple(p, 0.55);
+    sound.splash();
+  };
   const updateControls = setupControls(renderer.domElement, document.getElementById('hand')!, {
-    throwFood: (place, amount) => food.throwFood(place, amount),
+    throwFood: (place, amount) => {
+      demo.touch();
+      food.throwFood(place, amount);
+    },
+    paused: () => panel.open(),
     pick,
     nearDucks: () => {
       const duck = flock.ducks[Math.floor(Math.random() * flock.ducks.length)];
@@ -104,6 +132,8 @@ async function start(): Promise<void> {
     },
   });
 
+  const demoPlace = (): Point => ({ x: (Math.random() - 0.5) * 3, z: POND.cz + (Math.random() - 0.5) * 2 });
+
   const timer = new THREE.Timer();
   timer.connect(document);
   let time = 0;
@@ -117,11 +147,13 @@ async function start(): Promise<void> {
     frames++;
     water.update(time);
     updateControls(dt);
+    if (demo.update(dt) && settings.demo && !panel.open()) food.throwFood(demoPlace(), 2);
     food.update(dt, splash);
     flock.update(dt, food);
     flock.ducks.forEach((brain, i) => {
       if (brain.state !== previous[i]) {
         if (brain.state === 'eat') water.ripple(brain.position, 0.8);
+        if (brain.state === 'happy' || (brain.state === 'notice' && Math.random() < 0.4)) sound.quack();
         previous[i] = brain.state;
       }
       // Ślad na wodzie tylko przy szybszym płynięciu; kręgów jest ograniczona liczba.
@@ -142,7 +174,7 @@ async function start(): Promise<void> {
 
   if (import.meta.env.DEV) {
     // Do sprawdzania bramek i pomiaru kl./s z konsoli.
-    Object.assign(window, { game: { flock, food, renderer, scene, camera, frames: () => frames } });
+    Object.assign(window, { game: { flock, food, sound, panel, renderer, scene, camera, frames: () => frames } });
   }
 }
 

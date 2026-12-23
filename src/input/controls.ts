@@ -7,6 +7,8 @@ export interface ControlsHost {
   pick(clientX: number, clientY: number): Point;
   nearDucks(): Point;
   showTarget(place: Point | null): void;
+  /** Czy otwarte są ustawienia: wtedy klawisze nie karmią. */
+  paused(): boolean;
 }
 
 const SPRINKLE_PIXELS = 36;
@@ -39,7 +41,7 @@ export function setupControls(surface: HTMLElement, hand: HTMLElement, host: Con
     e.preventDefault();
     moveHand(e);
     if (e.pointerType === 'pen') penTime = performance.now();
-    if (isPalm(e)) return;
+    if (isPalm(e) || host.paused()) return;
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, time: performance.now() });
     hand.classList.add('down');
@@ -74,6 +76,7 @@ export function setupControls(surface: HTMLElement, hand: HTMLElement, host: Con
 
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || IGNORED.has(e.key) || /^F\d+$/.test(e.key)) return;
+    if (host.paused()) return;
     e.preventDefault();
     hand.hidden = true;
     if (e.code in ARROWS) {
