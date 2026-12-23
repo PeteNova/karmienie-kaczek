@@ -1,7 +1,8 @@
 // Podgląd budowanej sceny z kamery gry (tylko serwer deweloperski): /scene.html
 // ?goly=1 sam teren; ?widok=bok pokazuje rzeźbę z ukosa, ?siatka=1 siatkę modelu, ?pomiar=1 mierzy kl./s, ?wprost=1 bez zapamiętanego obrazu,
-// ?sucho=1 bez wody. Kliknięcie w wodę robi krąg.
+// ?sucho=1 bez wody, ?kaczki=1 porównanie modeli kaczek. Kliknięcie w wodę robi krąg.
 import * as THREE from 'three';
+import { addDuckComparison } from './ducks.ts';
 import { loadFloating } from '../scene/floating.ts';
 import { createPondWater } from '../scene/pond-water.ts';
 import { loadScenery } from '../scene/scenery.ts';
@@ -62,6 +63,7 @@ addEventListener('pointerdown', (e) => {
   if (at) water?.ripple(at, 0.8);
 });
 resize();
+if (query.has('kaczki')) await addDuckComparison(scene, camera);
 console.info('co klatkę: trójkąty', renderer.info.render.triangles, 'wywołania', renderer.info.render.calls);
 if (query.has('pomiar')) {
   // Średnia liczba klatek na sekundę z 5 s, po sekundzie rozgrzewki.
