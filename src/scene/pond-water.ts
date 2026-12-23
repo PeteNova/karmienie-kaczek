@@ -143,13 +143,14 @@ export interface PondWater {
   /** Odświeża odbicie kaczek; wołać po przesunięciu stada, przed rysowaniem klatki. */
   reflectDucks(): void;
   /** Położenie kaczek, pod którymi ciemnieje dno. */
-  setDucks(ducks: readonly { position: Point; heading: number }[]): void;
+  setDucks(ducks: readonly { position: Point; heading: number; speed: number }[]): void;
   ripple(p: Point, strength: number): void;
   update(time: number): void;
 }
 
 export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still): PondWater {
   const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
+  const move = new Array<number>(DUCK_SLOTS).fill(0);
   const ripples = Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0));
   let next = 0;
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
@@ -172,6 +173,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     uCaustics: { value: createCaustics() },
     uRipples: { value: ripples },
     uDucks: { value: ducks },
+    uMove: { value: move },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -191,6 +193,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       uniform mat4 uInverse, uViewProjection, uMirrorMatrix;
       uniform vec4 uRipples[RIPPLES];
       uniform vec4 uDucks[DUCK_SLOTS]; // xz oraz kierunek dziobem
+      uniform float uMove[DUCK_SLOTS]; // 0 = stoi, 1 = płynie
       varying vec3 vWorld;
       ${SUN_GLSL}
 
@@ -216,6 +219,21 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
           if (abs(front) > 0.3) continue;
           float envelope = exp(-front * front * 60.0) * (1.0 - age / 2.5) * r.w;
           slope += d / max(dist, 0.001) * sin(front * 26.0) * envelope * 0.16;
+        }
+        // Drobne kręgi tuż przy kadłubie (jak na scene_2.jpeg). U płynącej kaczki gęstnieją i rosną przed
+        // dziobem, a z tyłu prawie znikają.
+        float wave = 0.0;
+        for (int i = 0; i < DUCK_SLOTS; i++) {
+          vec2 d = p - uDucks[i].xy;
+          if (dot(d, d) > 1.0) continue;
+          vec2 own = vec2(dot(d, uDucks[i].zw) * 0.6, dot(d, vec2(-uDucks[i].w, uDucks[i].z)));
+          float dist = length(own);
+          float front = own.x / max(dist, 0.001);
+          float envelope = smoothstep(0.22, 0.3, dist) * (1.0 - smoothstep(0.38, 0.68, dist));
+          envelope *= mix(1.0, 1.3 * smoothstep(-0.6, 0.8, front), uMove[i]);
+          float ring = sin(dist * 58.0 * (1.0 + 0.2 * uMove[i] * front) - uTime * 7.0 + float(i) * 2.0) * envelope;
+          slope += d / max(length(d), 0.001) * ring * 0.055;
+          wave += ring;
         }
         vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
         vec3 view = normalize(cameraPosition - vWorld);
@@ -286,6 +304,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
           float along = dot(rel, uDucks[i].zw), side = dot(rel, vec2(-uDucks[i].w, uDucks[i].z));
           color *= 1.0 - 0.42 * exp(-pow(along * along / 0.3 + side * side / 0.1, 2.0));
         }
+        // Grzbiety łapią światło nieba, więc kręgi widać także w ciemnym odbiciu.
+        color *= 1.0 + wave * 0.13 * edge;
         // Iskry słońca i cienka jasna obwódka wody przy kamieniach i brzegu.
         color += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-view, normal), uSun), 0.0), 600.0) * 2.0;
         color += mirrored * (1.0 - smoothstep(0.0, 0.012, deep)) * smoothstep(0.0, 0.003, deep) * 0.18;
@@ -344,6 +364,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     setDucks(flock) {
       ducks.forEach((slot, i) => {
         const d = flock[i];
+        move[i] = d ? THREE.MathUtils.smoothstep(d.speed, 0.02, 0.45) : 0;
         if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
         else slot.set(999, 999, 0, 1);
       });
