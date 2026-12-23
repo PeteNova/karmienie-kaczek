@@ -220,7 +220,7 @@ def build_mesh():
     around = sum(layout.height(x + 0.45 * math.cos(a), z + 0.45 * math.sin(a)) for a in np.arange(8) * math.tau / 8) / 8
     light = np.clip(lambert * 0.9 + 0.1, 0.2, 1.5) * np.clip(1 + (y - around) * 5, 0.55, 1.2)
 
-    land = layout.smooth(-0.25, 0.35, layout.inland(x, z))
+    land = np.maximum(layout.smooth(-0.25, 0.35, layout.inland(x, z)), layout.tussock(x, z) * 0.8)
     mud = np.maximum(layout.mud(x, z), 0) * (1 - land)
     patches = layout.value_noise(x * 0.8, z * 0.8, 21) * 0.4 + layout.value_noise(x * 2.4, z * 2.4, 22) * 0.35 + layout.value_noise(x * 6, z * 6, 23) * 0.25
     gravel = layout.smooth(0.22, 0.62, patches) * (1 - mud) * (1 - land)

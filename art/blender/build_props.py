@@ -836,6 +836,19 @@ def build_placement():
 
     items = drop_overlaps(items, half_size)
 
+    # Bujne kępy w przednich rogach (scene_2.jpeg): po kilka na jedno miejsce, wysoko nad wodę; osobne losowanie.
+    front = np.random.default_rng(SEED + 23)
+    for px, py, above, count in [(55, 655, 0.55, 11), (1288, 668, 0.6, 12), (8, 560, 0.4, 5), (1338, 590, 0.42, 5)]:
+        cx, cz = (float(v) for v in layout.to_ground(px, py, 0.0))
+        for _ in range(count):
+            x, z = cx + front.normal(0, 0.08), cz + front.normal(0, 0.06)
+            foot = float(layout.height(x, z))
+            high = above * front.uniform(0.65, 1.15) - foot
+            wide = front.uniform(0.45, 0.7)
+            tone = front.uniform(0.85, 1.25) * np.array((1, front.uniform(0.88, 1.02), front.uniform(0.8, 1.0)))
+            items.append((f"tuft_{front.integers(3)}", x, foot, z, Euler((0, 0, front.random() * math.tau)).to_quaternion(),
+                          (wide, wide, high), tuple(tone)))
+
     # Drugi brzeg: gęste kępy i kilka szarych głazów przy samej wodzie; osobne losowanie.
     bank = np.random.default_rng(SEED + 21)
     for _ in range(750):

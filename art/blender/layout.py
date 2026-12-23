@@ -93,6 +93,20 @@ def mud(x, z, inner=0.3, outer=1.6):
     return total
 
 
+# Łachy pod przednimi kępami: piksel przy linii wody na zdjęciu i promień.
+TUSSOCKS = [(55, 655, 0.36), (1288, 668, 0.36), (8, 560, 0.26), (1338, 590, 0.26)]
+
+
+def tussock(x, z):
+    """0..1: łacha pod kępą trawy, wystająca tuż nad wodę; brzeg nierówny."""
+    total = np.zeros_like(np.asarray(x, float))
+    wobble = (value_noise(x * 6, z * 6, 51) - 0.5) * 0.7 + (value_noise(x * 15, z * 15, 52) - 0.5) * 0.3
+    for px, py, radius in TUSSOCKS:
+        cx, cz = to_ground(px, py)
+        total = np.maximum(total, 1 - smooth(0.55, 1.45, np.hypot(x - cx, z - cz) / radius + wobble))
+    return total
+
+
 def height(x, z):
     """Rzeźba: łagodne dno z zagłębieniami, płycizny przy brzegach, brzegi w głębi kadru."""
     x, z = np.asarray(x, float), np.asarray(z, float)
@@ -108,6 +122,8 @@ def height(x, z):
     y -= 0.07 * mud(x, z, 0.0, 2.4)
     # Brzeg jest nierówny: kępy i wykroty.
     y += smooth(0.0, 0.8, d) * ((value_noise(x * 1.6, z * 1.6, 31) - 0.5) * 0.22 + (value_noise(x * 4, z * 4, 32) - 0.5) * 0.08)
+    mound = 0.035 + (value_noise(x * 9, z * 9, 53) - 0.5) * 0.06
+    y += tussock(x, z) * np.maximum(mound - y, 0)
     # Za drugim brzegiem teren się wznosi i zasłania horyzont.
     y += 0.14 * np.clip(far_shore(x) - z - 1.0, 0, 10)
     # Poza brzegami dno zostaje pod wodą.
