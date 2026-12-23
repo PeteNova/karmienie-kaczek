@@ -3,6 +3,7 @@ import { Sound } from './audio/sound.ts';
 import { DUCKS } from './config/models.ts';
 import { Demo } from './game/demo.ts';
 import { Flock } from './game/flock.ts';
+import { Quality } from './game/quality.ts';
 import { Food } from './game/food.ts';
 import { POND, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
@@ -15,11 +16,11 @@ import { setupGuard } from './ui/guard.ts';
 import { setupParentPanel } from './ui/parent-panel.ts';
 import { loadSettings } from './ui/settings.ts';
 
-/** Ok. 1600x900. */
-const MAX_PIXELS = 1_450_000;
-
 async function start(): Promise<void> {
+  const quality = new Quality();
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  // W wydaniu nie czekamy na raport kompilacji shaderów: skraca to start.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   document.body.prepend(renderer.domElement);
@@ -75,7 +76,7 @@ async function start(): Promise<void> {
     home.set(0, height * distance, focus.z + distance);
     camera.updateProjectionMatrix();
     // Limit pikseli: na dużych ekranach słaba karta nie nadąża z shaderem wody.
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(MAX_PIXELS / (innerWidth * innerHeight))));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(quality.current.maxPixels / (innerWidth * innerHeight))));
     renderer.setSize(innerWidth, innerHeight);
     water.resize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
   };
@@ -97,8 +98,9 @@ async function start(): Promise<void> {
   const demo = new Demo();
   const applySettings = () => {
     sound.settings(settings.volume, settings.ambient);
-    flock.setCount(settings.ducks);
-    ducks.forEach((duck, i) => { duck.root.visible = i < settings.ducks; });
+    const count = Math.min(settings.ducks, quality.current.maxDucks);
+    if (count !== flock.ducks.length) flock.setCount(count);
+    ducks.forEach((duck, i) => { duck.root.visible = i < count; });
     if (!settings.fullscreen && document.fullscreenElement) void document.exitFullscreen();
   };
   applySettings();
@@ -143,6 +145,10 @@ async function start(): Promise<void> {
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     const dt = Math.min(0.05, timer.getDelta());
+    if (quality.update(timer.getDelta())) {
+      applySettings();
+      resize();
+    }
     time += dt;
     frames++;
     water.update(time);
@@ -168,13 +174,15 @@ async function start(): Promise<void> {
     pellets.update(food, time);
     camera.position.set(home.x + Math.sin(time * 0.17) * 0.05, home.y + Math.sin(time * 0.23) * 0.025, home.z);
     camera.lookAt(focus);
-    water.renderReflection(renderer, scene, camera, focus);
+    if (frames % quality.current.reflectionEvery === 0) water.renderReflection(renderer, scene, camera, focus);
     renderer.render(scene, camera);
+    // Znacznik dla testu wersji produkcyjnej.
+    if (frames === 10) document.documentElement.dataset.ready = '1';
   });
 
   if (import.meta.env.DEV) {
     // Do sprawdzania bramek i pomiaru kl./s z konsoli.
-    Object.assign(window, { game: { flock, food, sound, panel, renderer, scene, camera, frames: () => frames } });
+    Object.assign(window, { game: { flock, food, sound, panel, quality, renderer, scene, camera, frames: () => frames } });
   }
 }
 

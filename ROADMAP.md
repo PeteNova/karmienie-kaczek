@@ -7,7 +7,7 @@
 | 2 | próba wyglądu | akceptacja wyglądu i 30 kl./s | gotowe |
 | 3 | pełna scena | kaczki pasują do sceny | gotowe |
 | 4 | dźwięk i odporność na dziecko | 2 min losowych działań bez błędu | gotowe w emulacji |
-| 5 | wydajność i wydanie | kryteria z PLAN.md, pkt 6 | - |
+| 5 | wydajność i wydanie | kryteria z PLAN.md, pkt 6 | gotowe poza testem na tablecie |
 
 ## Sprawdzenia
 
@@ -55,6 +55,15 @@ Nie sprawdzono: płynności animacji w ruchu na oko, zwykłego okna przeglądark
 
 Nie sprawdzono: brzmienia i głośności (nikt tego nie odsłuchał), pełnego ekranu i blokady Esc
 (tryb bez okna ich nie włącza), prawdziwego dotyku i rysika.
+
+**Etap 5, 2026-12-23:**
+- automatyczna jakość: poniżej 34 kl./s gra obniża rozdzielczość, częstość odbić i liczbę kaczek
+  (sprawdzone testem logiki, na słabszym urządzeniu jeszcze nie);
+- offline: zbudowana gra po pierwszym wejściu startuje przy wyłączonym serwerze (`OFFLINE=1`);
+- `dist/` 7,7 MB (limit 40 MB); pierwsze wczytanie z localhost 2,4–3,0 s na UHD 620;
+- kl./s (Chrome bez okna): 60 / 54–60 / 60 (1366x768, 1920x1080, 768x1024).
+
+Zostało: test na prawdziwym tablecie z rysikiem (wykonuje użytkownik) i wybór hostingu HTTPS.
 
 ## Po wydaniu: kolejne scenerie
 

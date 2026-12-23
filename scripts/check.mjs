@@ -1,6 +1,7 @@
 // Bramka i pomiary w Chrome/Edge bez okna (CDP, bez dodatkowych pakietów).
 // Wymaga działającego serwera deweloperskiego: npm run dev
 // Użycie: node scripts/check.mjs [folder-na-zrzuty]
+// OFFLINE=1: tylko wersja produkcyjna (najpierw npm run build): instalacja i start bez serwera.
 // FUZZ=1: tylko bramka etapu 4 (2 minuty losowego wejścia i ustawienia rodzica).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -227,11 +228,52 @@ async function gate4() {
   return opened && alive > 10 && after > eaten && JSON.parse(state).pliki === 9;
 }
 
+/** Wczytuje zbudowaną grę, wyłącza serwer i wczytuje jeszcze raz z pamięci przeglądarki. */
+async function offline() {
+  const url = 'http://localhost:4173/';
+  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', '4173', '--strictPort'], { stdio: 'ignore' });
+  const ready = async () => {
+    for (let i = 0; i < 150; i++) {
+      if (await run(`document.documentElement.dataset.ready === '1'`).catch(() => false)) return true;
+      await sleep(200);
+    }
+    return false;
+  };
+  try {
+    for (let i = 0; i < 50 && !(await fetch(url).then((r) => r.ok, () => false)); i++) await sleep(200);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url });
+    const start = Date.now();
+    const online = await ready();
+    console.log(`pierwsze wczytanie wersji produkcyjnej: ${((Date.now() - start) / 1000).toFixed(1)} s`);
+    await run('navigator.serviceWorker.ready.then(() => true)');
+    const cached = await run(`(async () => { let n = 0; for (const k of await caches.keys()) n += (await (await caches.open(k)).keys()).length; return n; })()`);
+    const gone = new Promise((r) => server.once('exit', r));
+    server.kill();
+    await gone;
+    const down = await fetch(url).then(() => false, () => true);
+    await run(`delete document.documentElement.dataset.ready`);
+    await send('Page.reload');
+    await sleep(1000);
+    const works = await ready();
+    await MODES.spacja();
+    await sleep(1500);
+    await shot('offline');
+    console.log(`online: ${online} | w pamięci: ${cached} plików | serwer wyłączony: ${down} | start offline: ${works}`);
+    return online && down && works;
+  } finally {
+    server.kill();
+  }
+}
+
 const SIZES = [[1366, 768], [1920, 1080], [768, 1024]];
 try {
   mkdirSync(OUT, { recursive: true });
   let failed = false;
   let gpu = '';
+  if (process.env.OFFLINE) {
+    await scenario('offline', async () => { failed = !(await offline()); });
+  }
   if (process.env.FUZZ) {
     await scenario('etap 4', async () => { failed = !(await gate4()); });
   }
@@ -243,7 +285,7 @@ try {
       console.log('trójkąty:', await run('game.renderer.info.render.triangles'), 'wywołania:', await run('game.renderer.info.render.calls'));
     });
   }
-  for (const [name, act] of process.env.SHOT_ONLY || process.env.FUZZ ? [] : Object.entries(MODES)) {
+  for (const [name, act] of process.env.SHOT_ONLY || process.env.FUZZ || process.env.OFFLINE ? [] : Object.entries(MODES)) {
     await scenario(name, async () => {
       await load(1366, 768);
       const start = Date.now();
@@ -255,7 +297,7 @@ try {
       console.log(`${name}: reakcja=${reacted} zjedzone=${eaten} po ${((Date.now() - start) / 1000).toFixed(1)} s`);
     });
   }
-  for (const [w, h] of process.env.SHOT_ONLY || process.env.FUZZ ? [] : SIZES) {
+  for (const [w, h] of process.env.SHOT_ONLY || process.env.FUZZ || process.env.OFFLINE ? [] : SIZES) {
     await scenario(`${w}x${h}`, async () => {
       await load(w, h);
       await sleep(2000);

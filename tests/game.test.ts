@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { DuckBrain } from '../src/game/duck-brain.ts';
 import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
+import { LEVELS, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { Food, MAX_PELLETS } from '../src/game/food.ts';
 import { clampToPond, POND } from '../src/game/pond.ts';
@@ -107,4 +108,19 @@ test('mniejsze stado też zjada karmę', () => {
   run(flock, food, 8);
   assert.equal(flock.ducks.length, 1);
   assert.equal(flock.eaten, 1);
+});
+
+test('jakość spada tylko przy wolnych klatkach i ma dolną granicę', () => {
+  const play = (quality: Quality, fps: number, seconds: number) => {
+    for (let i = 0; i < seconds * fps; i++) quality.update(1 / fps);
+  };
+  const quality = new Quality();
+  play(quality, 60, 60);
+  assert.equal(quality.level, 0);
+  quality.update(5); // powrót z uśpionej karty
+  assert.equal(quality.level, 0);
+  play(quality, 20, 9);
+  assert.equal(quality.level, 1);
+  play(quality, 20, 120);
+  assert.equal(quality.level, LEVELS.length - 1);
 });

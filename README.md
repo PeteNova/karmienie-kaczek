@@ -41,3 +41,12 @@ Ustawienia (głośność, liczba kaczek, odgłosy, pokaz, pełny ekran, autorzy)
 prawy górny róg ekranu przez 3 s. Przeglądarka nie zablokuje skrótów systemowych
 (klawisz Windows, Alt+Tab): na komputerze użyj trybu kiosku, np. `chrome --kiosk <adres>`,
 a na tablecie przypinania aplikacji lub „Dostępu nadzorowanego”.
+
+## Wydanie i tablet
+
+`npm run build` tworzy `dist/`. Offline i instalacja na ekranie głównym działają tylko przez
+HTTPS (albo z localhost). Na próbę w domowej sieci: `npm run preview -- --host` i otwarcie
+na tablecie adresu z konsoli (gra działa, ale bez trybu offline).
+
+Do sprawdzenia na tablecie: rzut palcem i rysikiem (nacisk), oparta dłoń, kilka palców,
+przeciąganie, głośność i brzmienie, pełny ekran, płynność, ustawienia z prawego górnego rogu.

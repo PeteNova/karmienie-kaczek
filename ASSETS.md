@@ -62,6 +62,8 @@ w kodzie. Pozostałe pobrane pliki (w tym HDRI) zostają w `art/source/`, gra ic
 Nagrań nie odsłuchałem. Przy CC BY i CC BY-SA trzeba podać autora (tu i w ustawieniach
 rodzica), a przerobione dźwięki CC BY-SA pozostają na CC BY-SA.
 
+Ikony w `public/icons/` to własny rysunek projektu.
+
 ## Narzędzia
 
 | Pakiet | Licencja | MB |
