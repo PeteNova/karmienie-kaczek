@@ -2,6 +2,7 @@
 // ?goly=1 sam teren; ?widok=bok pokazuje rzeźbę z ukosa, ?siatka=1 siatkę modelu, ?pomiar=1 mierzy kl./s, ?wprost=1 bez zapamiętanego obrazu,
 // ?sucho=1 bez wody. Kliknięcie w wodę robi krąg.
 import * as THREE from 'three';
+import { loadFloating } from '../scene/floating.ts';
 import { createPondWater } from '../scene/pond-water.ts';
 import { loadScenery } from '../scene/scenery.ts';
 import { createStill } from '../scene/still.ts';
@@ -24,6 +25,8 @@ if (query.has('sucho') || query.has('goly')) waterUniforms.uWater.value = -100;
 const still = createStill(renderer, scene);
 const water = query.has('sucho') || query.has('goly') ? undefined : createPondWater(renderer, scene, still);
 if (water) scene.add(water.mesh);
+const floating = water ? await loadFloating() : undefined;
+if (floating) scene.add(floating.mesh);
 if (query.has('siatka')) (terrain.material as THREE.ShaderMaterial).wireframe = true;
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);
@@ -47,6 +50,7 @@ const resize = () => {
 const draw = (seconds: number) => {
   scenery?.update(seconds);
   water?.update(seconds);
+  floating?.update(seconds);
   still.render(camera);
 };
 addEventListener('resize', resize);

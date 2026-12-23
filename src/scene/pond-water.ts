@@ -275,6 +275,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       const color = renderer.getClearColor(new THREE.Color());
       const alpha = renderer.getClearAlpha();
       const hidden = [mesh, ...scene.children.filter((o) => o.renderOrder === -1 && o.visible)].filter((o) => o.visible);
+      hidden.push(...scene.children.filter((o) => o.userData.noMirror && o.visible));
       for (const o of hidden) o.visible = false;
       renderer.setClearColor(0x000000, 0);
       renderer.setRenderTarget(reflection);

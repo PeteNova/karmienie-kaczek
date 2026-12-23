@@ -1,0 +1,134 @@
+// Liście pływające po stawie: gęsto przy brzegach, pojedyncze na środku; kołyszą się i obracają.
+import * as THREE from 'three';
+import { GRADE_GLSL } from './grade.ts';
+import { seeded } from './random.ts';
+import { LIVE_LAYER } from './still.ts';
+import { SUN_GLSL, sunUniforms } from './sunlight.ts';
+import { EYE } from './view.ts';
+
+/** Skupiska odczytane z art/images/scene_2.jpeg (2576x1449): środek, rozrzut i liczba liści. */
+const CLUSTERS: [px: number, py: number, rx: number, ry: number, count: number][] = [
+  // lewy brzeg
+  [130, 230, 130, 70, 34], [330, 250, 160, 60, 36], [180, 340, 170, 70, 30], [110, 460, 120, 90, 24], [220, 520, 110, 60, 10],
+  [450, 220, 170, 45, 22], [500, 360, 180, 45, 12], [300, 590, 60, 35, 4],
+  // daleki brzeg
+  [640, 165, 220, 30, 24], [1000, 135, 320, 18, 22], [1550, 135, 300, 18, 18], [1950, 160, 200, 35, 24],
+  // prawy brzeg
+  [2150, 240, 170, 60, 28], [2330, 330, 140, 80, 26], [2430, 470, 130, 100, 20], [2220, 370, 130, 50, 12],
+  [2500, 900, 70, 70, 9], [2520, 1040, 50, 60, 6],
+  // pierwszy plan
+  [230, 960, 40, 25, 2], [320, 1030, 40, 25, 1], [530, 1230, 30, 20, 1], [200, 1270, 60, 40, 2], [710, 1310, 30, 20, 1],
+  [1990, 1075, 40, 25, 1], [2050, 1150, 40, 25, 1], [2000, 1315, 50, 30, 2], [2190, 1240, 40, 30, 1], [2150, 1420, 80, 30, 3],
+  // pojedyncze na otwartej wodzie
+  [1500, 260, 500, 120, 5],
+];
+
+/** Punkt lustra wody widoczny w pikselu zdjęcia (te same liczby co art/blender/layout.py). */
+function onWater(px: number, py: number): [number, number] {
+  const pitch = THREE.MathUtils.degToRad(29);
+  const t = Math.tan(THREE.MathUtils.degToRad(25));
+  const right = ((px / 2576) * 2 - 1) * t * (16 / 9);
+  const up = (1 - (py / 1449) * 2) * t;
+  const dy = up * Math.cos(pitch) - Math.sin(pitch);
+  const k = -EYE.y / Math.min(dy, -1e-3);
+  return [EYE.x + right * k, EYE.z - (up * Math.sin(pitch) + Math.cos(pitch)) * k];
+}
+
+/** Lekko zwinięta kartka 1x1 z wycinkiem atlasu (4x2 pola) wybieranym na instancję. */
+function leafGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.PlaneGeometry(1, 1, 4, 4);
+  geometry.rotateX(-Math.PI / 2);
+  const p = geometry.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const z = p.getZ(i);
+    p.setY(i, x * x * 0.22 + z * z * 0.1 + x * z * 0.12 - 0.02);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export interface Floating {
+  mesh: THREE.InstancedMesh;
+  update(time: number): void;
+}
+
+export async function loadFloating(): Promise<Floating> {
+  const map = await new THREE.TextureLoader().loadAsync('/assets/v2/leaves.webp');
+  map.flipY = false;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const random = seeded(20261225);
+  const total = CLUSTERS.reduce((sum, c) => sum + c[4], 0);
+  const places = new Float32Array(total * 4); // x, z, obrót, faza
+  const looks = new Float32Array(total * 3); // wielkość, pole atlasu, jasność
+  let n = 0;
+  for (const [px, py, rx, ry, count] of CLUSTERS) {
+    for (let i = 0; i < count; i++) {
+      const angle = random() * Math.PI * 2;
+      const r = Math.sqrt(random());
+      const [x, z] = onWater(px + Math.cos(angle) * r * rx, py + Math.sin(angle) * r * ry);
+      places.set([x, z, random() * Math.PI * 2, random() * Math.PI * 2], n * 4);
+      // Klony (pola 0-2) są na zdjęciu częstsze od dębu; w głębi liście są trochę większe, żeby nie ginęły.
+      const tile = random() < 0.65 ? Math.floor(random() * 3) : 3 + Math.floor(random() * 5);
+      looks.set([(0.15 + 0.08 * random()) * (1 + Math.max(0, -z - 3) * 0.06), tile, 0.75 + 0.4 * random()], n * 3);
+      n++;
+    }
+  }
+
+  const geometry = leafGeometry();
+  geometry.setAttribute('aPlace', new THREE.InstancedBufferAttribute(places, 4));
+  geometry.setAttribute('aLook', new THREE.InstancedBufferAttribute(looks, 3));
+  const time = { value: 0 };
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: map }, uTime: time, ...sunUniforms },
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute vec4 aPlace;
+      attribute vec3 aLook;
+      uniform float uTime;
+      varying vec2 vUv2;
+      varying vec3 vNormalW, vWorld;
+      varying float vTone, vRed;
+      void main() {
+        float turn = aPlace.z + 0.25 * sin(uTime * 0.21 + aPlace.w);
+        mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+        vec3 p = position * aLook.x;
+        p.xz = spin * p.xz;
+        p.xz += aPlace.xy + 0.025 * vec2(sin(uTime * 0.33 + aPlace.w), cos(uTime * 0.27 + aPlace.w * 1.7));
+        p.y += 0.01 + 0.002 * sin(uTime * 1.3 + aPlace.w * 3.0);
+        vec3 nl = normal;
+        nl.xz = spin * nl.xz;
+        vNormalW = nl;
+        vWorld = p;
+        float tile = aLook.y;
+        vUv2 = vec2((mod(tile, 4.0) + 0.02 + 0.96 * uv.x) / 4.0, (floor(tile / 4.0) + 0.02 + 0.96 * (1.0 - uv.y)) / 2.0);
+        vTone = aLook.z;
+        // Część liści jest mocniej czerwona.
+        vRed = step(5.1, aPlace.w) * 0.8 + 0.2 * step(3.6, aPlace.w);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      varying vec2 vUv2;
+      varying vec3 vNormalW, vWorld;
+      varying float vTone, vRed;
+      ${GRADE_GLSL}
+      ${SUN_GLSL}
+      void main() {
+        vec4 texel = texture2D(uMap, vUv2);
+        if (texel.a < 0.5) discard;
+        vec3 n = normalize(vNormalW);
+        vec3 light = daylight(n.y < 0.0 ? -n : n, sunlit(vWorld + vec3(0.0, 0.012, 0.0)), 1.0);
+        gl_FragColor = vec4(grade(texel.rgb * mix(vec3(1.0), vec3(1.05, 0.55, 0.45), vRed) * vTone * light, vWorld.z), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.InstancedMesh(geometry, material, total);
+  mesh.frustumCulled = false;
+  mesh.layers.set(LIVE_LAYER);
+  // Ruchome: nie trafia do raz rysowanego odbicia brzegu.
+  mesh.userData.noMirror = true;
+  return { mesh, update: (t) => { time.value = t; } };
+}
