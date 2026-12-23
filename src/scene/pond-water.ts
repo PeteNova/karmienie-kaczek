@@ -74,10 +74,12 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
       uniform sampler2D uNoise;
       varying vec2 vUv;
       float n(vec2 p) { return textureLod(uNoise, p, 0.0).r; }
-      // Jedna korona: owal o środku w kierunku c, połowie szerokości w i wysokości h.
-      float tree(float u, float v, float ragged, float c, float w, float h) {
-        vec2 p = vec2((u - c + ragged * w * 0.8) / w, max(v - h * 0.45, 0.0) / (h * 0.55 + ragged * 0.2));
-        return 1.0 - smoothstep(0.7, 1.15, length(p));
+      // Jedna korona: owal o środku w kierunku c, połowie szerokości w i wysokości h; hue to jej barwa (0..1).
+      void tree(inout float crown, inout float tint, vec2 at, float ragged, float c, float w, float h, float hue) {
+        vec2 p = vec2((at.x - c + ragged * w * 0.8) / w, max(at.y - h * 0.45, 0.0) / (h * 0.55 + ragged * 0.2));
+        float cover = 1.0 - smoothstep(0.7, 1.15, length(p));
+        if (cover > 0.3) tint = hue;
+        crown = max(crown, cover);
       }
       void main() {
         float u = (vUv.x * 2.0 - 1.0) * ${PANORAMA.u.toFixed(1)};
@@ -88,25 +90,30 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
         // Korony: szereg drzew różnej wielkości; dalsze i mniejsze odbijają się krócej. Środek otwarty na niebo.
         float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.75 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.3;
         float crown = (1.0 - smoothstep(0.08, 0.18, v - ragged * 0.3)) * smoothstep(0.1, 0.24, abs(u) + ragged * 0.15);
-        crown = max(crown, tree(u, v, ragged, -1.25, 0.170, 0.72));
-        crown = max(crown, tree(u, v, ragged, -0.98, 0.130, 0.50));
-        crown = max(crown, tree(u, v, ragged, -0.78, 0.120, 0.61));
-        crown = max(crown, tree(u, v, ragged, -0.60, 0.090, 0.36));
-        crown = max(crown, tree(u, v, ragged, -0.45, 0.100, 0.49));
-        crown = max(crown, tree(u, v, ragged, -0.31, 0.070, 0.29));
-        crown = max(crown, tree(u, v, ragged, -0.20, 0.060, 0.37));
-        crown = max(crown, tree(u, v, ragged, -0.11, 0.045, 0.17));
-        crown = max(crown, tree(u, v, ragged, 0.13, 0.045, 0.16));
-        crown = max(crown, tree(u, v, ragged, 0.22, 0.065, 0.35));
-        crown = max(crown, tree(u, v, ragged, 0.34, 0.070, 0.26));
-        crown = max(crown, tree(u, v, ragged, 0.47, 0.100, 0.46));
-        crown = max(crown, tree(u, v, ragged, 0.63, 0.090, 0.33));
-        crown = max(crown, tree(u, v, ragged, 0.80, 0.120, 0.58));
-        crown = max(crown, tree(u, v, ragged, 1.00, 0.130, 0.47));
-        crown = max(crown, tree(u, v, ragged, 1.27, 0.170, 0.68));
+        float tint = 0.45;
+        vec2 at = vec2(u, v);
+        tree(crown, tint, at, ragged, -1.30, 0.240, 0.95, 0.35);
+        tree(crown, tint, at, ragged, -1.02, 0.070, 0.34, 0.80);
+        tree(crown, tint, at, ragged, -0.82, 0.170, 0.74, 0.55);
+        tree(crown, tint, at, ragged, -0.64, 0.050, 0.22, 0.20);
+        tree(crown, tint, at, ragged, -0.50, 0.130, 0.56, 0.90);
+        tree(crown, tint, at, ragged, -0.34, 0.040, 0.18, 0.40);
+        tree(crown, tint, at, ragged, -0.24, 0.090, 0.44, 0.65);
+        tree(crown, tint, at, ragged, -0.10, 0.025, 0.10, 0.10);
+        tree(crown, tint, at, ragged, 0.12, 0.030, 0.13, 0.75);
+        tree(crown, tint, at, ragged, 0.21, 0.050, 0.25, 0.30);
+        tree(crown, tint, at, ragged, 0.36, 0.110, 0.52, 0.60);
+        tree(crown, tint, at, ragged, 0.51, 0.035, 0.17, 0.95);
+        tree(crown, tint, at, ragged, 0.62, 0.060, 0.30, 0.15);
+        tree(crown, tint, at, ragged, 0.84, 0.190, 0.82, 0.45);
+        tree(crown, tint, at, ragged, 1.09, 0.060, 0.27, 0.85);
+        tree(crown, tint, at, ragged, 1.32, 0.210, 0.90, 0.25);
         float leaf = n(vec2(u * 9.0, v * 6.0)), tone = n(vec2(u * 1.7, v * 1.3) + 0.63);
-        vec3 foliage = mix(vec3(0.16, 0.12, 0.028), vec3(0.62, 0.33, 0.035), smoothstep(0.38, 0.62, tone));
-        foliage = mix(foliage, vec3(0.42, 0.14, 0.02), smoothstep(0.58, 0.75, n(vec2(u * 2.3, v * 2.0) + 0.17)));
+        // Barwy jak opadłe liście: rdza, miedź i ciepły brąz, gdzieniegdzie bursztyn.
+        float shade = tint + (tone - 0.5) * 1.2;
+        vec3 foliage = mix(vec3(0.17, 0.065, 0.018), vec3(0.36, 0.085, 0.015), smoothstep(0.1, 0.4, shade));
+        foliage = mix(foliage, vec3(0.5, 0.19, 0.025), smoothstep(0.4, 0.65, shade));
+        foliage = mix(foliage, vec3(0.6, 0.31, 0.045), smoothstep(0.75, 1.0, shade));
         foliage *= 0.25 + 1.7 * smoothstep(0.3, 0.7, leaf);
         color = mix(color, foliage, crown * smoothstep(0.24, 0.4, leaf + crown * 0.25));
         // Pnie i gałęzie: cienkie ciemne kreski.
@@ -243,6 +250,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // Fresnel wzmocniony: w głębi kadru rządzi odbicie, blisko kamery widać dno.
         float grazing = 1.0 - clamp(view.y, 0.0, 1.0);
         float fresnel = clamp(0.015 + 1.75 * pow(grazing, 3.4), 0.0, 0.85);
+        // W ciepłym, ciemnym odbiciu koron mniej razi tafla niż w jasnym niebie, więc dno przebija wyraźniej.
+        float warm = clamp((mirrored.r - mirrored.b) / (mirrored.r + mirrored.b + 0.001) * 1.6, 0.0, 1.0);
+        fresnel *= 1.0 - 0.45 * warm;
         fresnel = max(fresnel, shore.a * 0.4);
         // Przy samym brzegu tafla zanika.
         float edge = smoothstep(0.0, 0.035, deep);
