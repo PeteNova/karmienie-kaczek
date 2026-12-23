@@ -242,10 +242,10 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // Cienie kaczek padają na dno w stronę od słońca.
         for (int i = 0; i < DUCK_SLOTS; i++) {
           vec4 duck = uDucks[i];
-          vec2 rel = hit.xz - (duck.xy - uSun.xz / uSun.y * deep);
+          vec2 rel = hit.xz - (duck.xy - uSun.xz / uSun.y * min(deep, 0.15));
           if (dot(rel, rel) > 0.5) continue;
           float along = dot(rel, duck.zw), side = dot(rel, vec2(-duck.w, duck.z));
-          color *= 1.0 - 0.45 * exp(-pow(along / 0.42, 4.0) - pow(side / 0.25, 4.0));
+          color *= 1.0 - 0.2 * exp(-pow(along * along / 0.22 + side * side / 0.08, 1.5));
         }
 
         // Głębia barwy: czerwień i błękit giną szybciej niż zieleń, woda ma ciepły, oliwkowy odcień.
@@ -265,7 +265,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         vec4 shore = texture2DProj(uMirror, at);
         mirrored = mix(mirrored, shore.rgb / max(shore.a, 0.001), shore.a);
         // Kaczki w odbiciu, rysowane co klatkę tą samą lustrzaną kamerą.
-        vec4 duck = texture2DProj(uLive, at);
+        vec4 calm = uMirrorMatrix * vec4(vWorld, 1.0);
+        calm.xy += slope * calm.w * vec2(0.12, 0.25);
+        vec4 duck = texture2DProj(uLive, calm);
         mirrored = mix(mirrored, duck.rgb / max(duck.a, 0.001), duck.a);
         // Fresnel wzmocniony: w głębi kadru rządzi odbicie, blisko kamery widać dno.
         float grazing = 1.0 - clamp(view.y, 0.0, 1.0);
@@ -277,6 +279,13 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // Przy samym brzegu tafla zanika.
         float edge = smoothstep(0.0, 0.035, deep);
         color = mix(color, mirrored, fresnel * mix(0.35, 1.0, edge));
+        // Miękki cień przy samym kadłubie: kaczka siedzi w wodzie, a nie wisi nad nią.
+        for (int i = 0; i < DUCK_SLOTS; i++) {
+          vec2 rel = vWorld.xz - uDucks[i].xy;
+          if (dot(rel, rel) > 0.8) continue;
+          float along = dot(rel, uDucks[i].zw), side = dot(rel, vec2(-uDucks[i].w, uDucks[i].z));
+          color *= 1.0 - 0.42 * exp(-pow(along * along / 0.3 + side * side / 0.1, 2.0));
+        }
         // Iskry słońca i cienka jasna obwódka wody przy kamieniach i brzegu.
         color += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-view, normal), uSun), 0.0), 600.0) * 2.0;
         color += mirrored * (1.0 - smoothstep(0.0, 0.012, deep)) * smoothstep(0.0, 0.003, deep) * 0.18;
