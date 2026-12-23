@@ -150,78 +150,128 @@ def image_of(mesh):
                 return n.image
 
 
+def rock_textures():
+    """Skała mossy_rock: kolor przygaszony do szarości (żółte porosty nie mogą udawać mchu) i mapa normalnych."""
+    for source, name, size in (("Diffuse", "rock", 1024), ("nor_gl", "rock_nor", 1024)):
+        im = bpy.data.images.load(str(SRC / f"textures/mossy_rock/{source}.jpg"))
+        if name == "rock_nor":
+            im.colorspace_settings.name = "Non-Color"
+        im.scale(size, size)
+        if name == "rock":
+            px = pixels_of(im)
+            grey = px[..., :3] @ (0.3, 0.59, 0.11)
+            px[..., :3] = np.clip(px[..., :3] * 0.22 + grey[..., None] * np.array((1.02, 1.0, 0.95)) * 0.78, 0, 1)
+            im.pixels.foreach_set(px.ravel().astype(np.float32))
+        im.filepath_raw, im.file_format = str(OUT / f"{name}.webp"), "WEBP"
+        im.save(quality=90)
+
+
+def paint(mesh, colors):
+    attribute = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    attribute.data.foreach_set("color", np.column_stack([colors, np.ones(len(colors))]).astype(np.float32).ravel())
+    mesh.color_attributes.active_color = attribute
+
+
+def cavity(mesh):
+    """Przyciemnienie zagłębień i pęknięć, rozjaśnienie krawędzi: różnica między siatką a jej wygładzoną kopią."""
+    co = coords(mesh)
+    edges = np.array([e.vertices for e in mesh.edges])
+    count = np.maximum(np.bincount(edges.ravel(), minlength=len(co)), 1)[:, None]
+    smooth = co.copy()
+    for _ in range(6):
+        total = np.zeros_like(co)
+        np.add.at(total, edges[:, 0], smooth[edges[:, 1]])
+        np.add.at(total, edges[:, 1], smooth[edges[:, 0]])
+        smooth = total / count
+    normals = np.array([v.vector for v in mesh.vertex_normals])
+    depth = ((co - smooth) * normals).sum(1)
+    value = np.clip(1 + depth / (depth.std() + 1e-6) * 0.2, 0.45, 1.3)
+    paint(mesh, np.repeat(value[:, None], 3, 1))
+
+
+def moss_on(mesh, rng, seed):
+    """Miękki mech: płaty drobnych, stojących listków na wierzchu głazu."""
+    mesh.calc_loop_triangles()
+    co = coords(mesh)
+    tri = np.array([t.vertices for t in mesh.loop_triangles])
+    a, b, c = co[tri[:, 0]], co[tri[:, 1]], co[tri[:, 2]]
+    cross = np.cross(b - a, c - a)
+    area = np.linalg.norm(cross, axis=1)
+    normal = cross / np.maximum(area, 1e-9)[:, None]
+    pick = rng.choice(len(tri), 90000, p=area / area.sum())
+    u, v = rng.random(len(pick)), rng.random(len(pick))
+    over = u + v > 1
+    u[over], v[over] = 1 - u[over], 1 - v[over]
+    at = a[pick] + (b - a)[pick] * u[:, None] + (c - a)[pick] * v[:, None]
+    n = normal[pick]
+    x, y = at[:, 0] + at[:, 2] * 0.6, at[:, 1] - at[:, 2] * 0.4
+    patch = (layout.value_noise(x * 4.5 + seed, y * 4.5, 81) * 0.65 + layout.value_noise(x * 13, y * 13 + seed, 82) * 0.35
+             + (n[:, 2] - 0.8) * 0.55 + (at[:, 2] / co[:, 2].max() - 0.75) * 0.75)
+    keep = np.flatnonzero((n[:, 2] > 0.35) & (patch > 0.66))[:6000]
+    verts, faces, colors = [], [], []
+    tones = [linear(t) for t in ((86, 94, 28), (104, 104, 34), (64, 74, 24), (122, 108, 40), (90, 78, 30))]
+    for i in keep:
+        thick = min((patch[i] - 0.66) * 9, 1)
+        # Poduszka: im bliżej środka płatu, tym wyżej nad skałą.
+        foot = at[i] + n[i] * (0.016 * thick + rng.uniform(-0.003, 0.003))
+        up = n[i] + rng.normal(0, 0.45, 3)
+        up /= np.linalg.norm(up)
+        side = np.cross(up, rng.normal(0, 1, 3))
+        side /= np.linalg.norm(side)
+        other = np.cross(up, side)
+        r, h = rng.uniform(0.0045, 0.0075), rng.uniform(0.004, 0.009)
+        base = len(verts)
+        for k in range(3):
+            turn = k * math.tau / 3
+            verts.append(foot + (side * math.cos(turn) + other * math.sin(turn)) * r - n[i] * 0.004)
+        verts.append(foot + up * h)
+        tone = tones[rng.integers(len(tones))] * rng.uniform(0.75, 1.25)
+        colors += [tone * (0.75 + 0.2 * thick)] * 3 + [tone * 1.12]
+        faces += [(base, base + 1, base + 3), (base + 1, base + 2, base + 3), (base + 2, base, base + 3)]
+    moss = bpy.data.meshes.new("moss")
+    moss.from_pydata(verts, [], faces)
+    paint(moss, np.array(colors))
+    return moss
+
+
 def make_boulders():
-    """Głaz z Tripo w trzech kształtach; druga tekstura bez mchu dla szarych głazów na brzegu."""
-    source = import_meshes(SRC / "tripo/rock.glb")[0]
+    """Głazy z jednego modelu Tripo (art/images/rock_2.jpeg): każdy inaczej obrócony, spłaszczony i pofałdowany.
+    Szerokość 1, dolna ćwiartka pod ziemią; ziarno i pęknięcia dokłada gra (rock.webp), mech rośnie tutaj."""
+    source = import_meshes(SRC / "tripo/rock2.glb")[0]
     image = image_of(source)
-    w, h = image.size
-    px = np.array(image.pixels[:]).reshape(h, w, 4)
-    r, g, b = px[..., 0], px[..., 1], px[..., 2]
-
-    def blur(x, n):
-        for axis in (0, 1):
-            x = sum(np.roll(x, s, axis) for s in range(-n, n + 1)) / (2 * n + 1)
-        return x
-
-    def patch(mask):
-        """Zastępuje zaznaczone miejsca kolorem okolicy z drobnym ziarnem."""
-        mask = blur(mask.astype(float), 2) > 0.12
-        keep = (~mask).astype(float)
-        out = px.copy()
-        for n in (6, 18, 50):
-            weight = blur(keep, n)
-            for c in range(3):
-                value = blur(px[..., c] * keep, n) / np.maximum(weight, 1e-3)
-                out[..., c] = np.where(mask & (weight > 0.05), value, out[..., c]) if n == 6 else \
-                    np.where(mask & (done < 0.05) & (weight > 0.05), value, out[..., c])
-            done = weight if n == 6 else np.maximum(done, weight)
-        grain = np.random.default_rng(1).normal(1, 0.09, (h, w))
-        out[..., :3] = np.where(mask[..., None], out[..., :3] * grain[..., None], out[..., :3])
-        return np.clip(out, 0, 1)
-
-    # Źdźbła trawy, które Tripo przerysowało z tła na kamień.
-    strands = (r > g * 1.28) & (g > b * 1.35) & (r > 0.4)
-    moss = (g > r * 0.98) & (g > b * 1.35)
-    mossy = patch(strands)
-    bare = patch(strands | moss)
-    # Cienie na modelu są niebieskie od nieba, którego na zdjęciu terenu nie widać: ocieplone i rozjaśnione.
-    for t in (mossy, bare):
-        t[..., :3] = np.clip(t[..., :3] ** 0.86 * np.array((0.94, 0.9, 0.82)), 0, 1)
-    grey = bare[..., :3] @ (0.3, 0.59, 0.11)
-    bare[..., :3] = bare[..., :3] * 0.5 + grey[..., None] * np.array((1.0, 0.98, 0.94)) * 0.5
-
-    def material(name, pixels):
-        im = bpy.data.images.new(name, w, h)
-        im.pixels.foreach_set(pixels.ravel().astype(np.float32))
-        im.pack()
-        m = bpy.data.materials.new(name)
-        m.use_nodes = True
-        node = m.node_tree.nodes.new("ShaderNodeTexImage")
-        node.image = im
-        m.node_tree.links.new(node.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
-        return m
-
-    materials = {"boulder": material("boulder", mossy), "grey": material("grey", bare)}
-    base = decimate(source, 5000)
-    small = decimate(source, 1800)
+    image.scale(1024, 1024)
+    image.name = "boulder"
+    material = textured("boulder", pixels_of(image))
     rng = np.random.default_rng(SEED + 1)
-    for name, mesh, count in [("boulder", base, 3), ("grey", small, 3)]:
-        for i in range(count):
-            m = mesh.copy()
-            co = coords(m)
-            # Na zdjęciu głazy są wyższe niż model; każdy wariant ma inny garb.
-            seed = rng.integers(1000)
-            wave = layout.value_noise(co[:, 0] * 2.2 + seed, co[:, 1] * 2.2, 40 + i) - 0.5
-            top = co[:, 2] / co[:, 2].max()
-            co[:, 2] *= [0.95, 1.4, 1.0][i]
-            co[:, 2] += top * wave * (0.0 if i == 0 else 0.22)
-            co[:, 0] *= [1.0, 1.08, 0.92][i]
-            co[:, 1] *= [1.0, 0.86, 1.05][i]
-            co /= np.ptp(co[:, 0])
-            set_coords(m, co)
-            m.materials.clear()
-            m.materials.append(materials[name])
-            link(f"{name}_{i}", m)
+    rock_textures()
+    # nazwa, obrót (nachylenie i kierunek), wysokość i głębokość względem szerokości, liczba trójkątów
+    for name, turn, tall, deep, tris in [
+            ("boulder_0", (0, 0, 0), 0.54, 0.8, 7000), ("boulder_1", (8, -10, 115), 0.52, 0.86, 7000),
+            ("boulder_2", (-12, 6, 230), 0.52, 0.76, 3000), ("grey_0", (0, 14, 70), 0.54, 0.8, 2500),
+            ("grey_1", (180, 0, 20), 0.5, 0.72, 1800), ("grey_2", (90, 0, 160), 0.56, 0.74, 1800)]:
+        m = decimate(source, tris)
+        co = coords(m)
+        co -= (co.min(0) + co.max(0)) / 2
+        co = co @ np.array(Euler([math.radians(a) for a in turn]).to_matrix()).T
+        co -= (co.min(0) + co.max(0)) / 2
+        co /= np.ptp(co, axis=0)
+        # Nierówne wypukłości i płaskie załamania: kamień ze zdjęcia jest zbyt gładki.
+        unit = co / np.maximum(np.linalg.norm(co, axis=1, keepdims=True), 1e-6)
+        seed = int(rng.integers(1000))
+        u, v = co[:, 0] + co[:, 2] * 0.7, co[:, 1] - co[:, 2] * 0.5
+        lumps = layout.value_noise(u * 5 + seed, v * 5, 90) - 0.5
+        rough = layout.value_noise(u * 17, v * 17 + seed, 91) - 0.5
+        co += unit * (lumps * 0.05 + rough * 0.022)[:, None]
+        co /= np.ptp(co, axis=0)
+        co *= (1, deep, tall)
+        co[:, 2] += tall * 0.25
+        set_coords(m, co)
+        cavity(m)
+        m.materials.clear()
+        m.materials.append(material)
+        link(name, m)
+        if name.startswith("boulder"):
+            link(f"moss_{name}", moss_on(m, rng, int(rng.integers(100))))
 
 
 def make_branch():

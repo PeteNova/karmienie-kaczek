@@ -127,7 +127,53 @@ function createMaterials(grain: THREE.Texture) {
         gl_FragColor = vec4(grade(texel.rgb * vColor * daylight(n.y < 0.0 ? -n : n, sunlit(vWorld + vec3(0.0, 0.012, 0.0)), 0.9), 0.0), 1.0);${END}
       }`,
   });
-  return { stone, textured, grass, leaf, time };
+  /** Głazy: kolor z modelu, ziarno i pęknięcia nałożone z trzech stron, nalot u góry, mokry dół. */
+  const boulder = (map: THREE.Texture, detail: THREE.Texture, normal: THREE.Texture) => new THREE.ShaderMaterial({
+    uniforms: { ...uniforms(map), uDetail: { value: detail }, uNormal: { value: normal } },
+    vertexColors: true,
+    vertexShader: vertex(),
+    fragmentShader: `${FRAGMENT_HEAD}
+      uniform sampler2D uDetail, uNormal;
+      void main() {
+        vec3 n = normalize(vNormalW);
+        vec3 w = pow(abs(n), vec3(4.0));
+        w /= w.x + w.y + w.z;
+        vec3 p = vWorld * 1.25 + vSeed * 7.0;
+        float grain = dot(texture2D(uDetail, p.zy).rgb * w.x + texture2D(uDetail, p.xz).rgb * w.y + texture2D(uDetail, p.xy).rgb * w.z, vec3(0.333));
+        vec2 bx = texture2D(uNormal, p.zy).xy * 2.0 - 1.0, by = texture2D(uNormal, p.xz).xy * 2.0 - 1.0, bz = texture2D(uNormal, p.xy).xy * 2.0 - 1.0;
+        vec3 bumped = normalize(n + (vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, by.y) * w.y + vec3(bz, 0.0) * w.z) * 1.1);
+        // Szary kamień z resztką beżu ze zdjęcia; jasne i ciemne ziarna oraz pęknięcia ze skanu skały.
+        vec3 color = texture2D(uMap, vUv2).rgb;
+        color = mix(color, vec3(dot(color, vec3(0.3, 0.59, 0.11))), 0.55);
+        color *= (0.3 + grain * 3.6) * vColor * vec3(1.02, 0.97, 0.9);
+        float patchy = texture2D(uDetail, p.xz * 0.23 + p.y * 0.17).g;
+        float green = smoothstep(0.65, 1.05, n.y + (patchy - 0.2) * 1.6);
+        color = mix(color, color * vec3(0.78, 0.9, 0.5), green * 0.6);
+        // Wilgotny, ciemny dół z nierówną granicą i lekkim połyskiem.
+        float edge = vLocal.y + (patchy - 0.22) * 0.25 + (grain - 0.2) * 0.08;
+        float wet = 1.0 - smoothstep(0.15, 0.28, edge);
+        color = mix(color, color * vec3(0.3, 0.29, 0.22), wet);
+        float sun = sunlit(vWorld + n * 0.014);
+        vec3 light = daylight(bumped, sun, mix(0.4, 1.0, smoothstep(0.0, 0.2, vLocal.y)));
+        vec3 view = normalize(cameraPosition - vWorld);
+        float gloss = pow(max(dot(reflect(-uSun, bumped), view), 0.0), 18.0) * sun * (0.015 + wet * 0.12);
+        gl_FragColor = vec4(grade(color * light + gloss, vWorld.z), 1.0);${END}
+      }`,
+  });
+  const moss = new THREE.ShaderMaterial({
+    uniforms: uniforms(grain),
+    vertexColors: true,
+    side: THREE.DoubleSide,
+    vertexShader: vertex(),
+    fragmentShader: `${FRAGMENT_HEAD}
+      void main() {
+        // Miękki: światło zawija się dookoła listków.
+        float sun = sunlit(vWorld + uSun * 0.02);
+        vec3 light = vec3(0.4, 0.42, 0.4) + vec3(1.02, 0.89, 0.69) * (0.35 + 0.9 * max(dot(normalize(vNormalW), uSun), 0.0)) * sun;
+        gl_FragColor = vec4(grade(vColor * light, vWorld.z), 1.0);${END}
+      }`,
+  });
+  return { stone, textured, grass, leaf, boulder, moss, time };
 }
 
 /** Kompresja zapisuje wierzchołki w innej skali; shadery liczą plamki i cień przy ziemi w skali modelu. */
@@ -163,15 +209,23 @@ export interface Scenery {
 }
 
 export async function loadScenery(): Promise<Scenery> {
-  const [gltf, placement, leaves] = await Promise.all([
+  const textures = new THREE.TextureLoader();
+  const [gltf, placement, leaves, rock, rockNormal] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/v2/props.glb'),
     fetch('/assets/v2/placement.json').then((r) => r.json() as Promise<Record<string, number[]>>),
-    new THREE.TextureLoader().loadAsync('/assets/v2/leaves.webp'),
+    textures.loadAsync('/assets/v2/leaves.webp'),
+    textures.loadAsync('/assets/v2/rock.webp'),
+    textures.loadAsync('/assets/v2/rock_nor.webp'),
   ]);
   const materials = createMaterials(createStoneNoise());
   leaves.flipY = false;
   leaves.colorSpace = THREE.SRGBColorSpace;
   const leaf = materials.leaf(leaves);
+  for (const t of [rock, rockNormal]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+  }
+  rock.colorSpace = THREE.SRGBColorSpace;
   const shared = new Map<THREE.Texture, THREE.ShaderMaterial>();
   const root = new THREE.Group();
   gltf.scene.updateMatrixWorld(true);
@@ -181,11 +235,16 @@ export async function loadScenery(): Promise<Scenery> {
   const matrix = new THREE.Matrix4();
   gltf.scene.traverse((source) => {
     if (!(source instanceof THREE.Mesh)) return;
-    const rows = placement[source.name];
+    // Mech ma to samo ułożenie co głaz, na którym rośnie.
+    const rows = placement[source.name.replace(/^moss_/, '')];
     if (!rows) return;
     let material = source.name.startsWith('tuft') ? materials.grass : source.name.startsWith('leaf') ? leaf : materials.stone;
     const map = (source.material as THREE.MeshStandardMaterial).map;
-    if (map) {
+    if (source.name.startsWith('moss')) material = materials.moss;
+    if (map && /^(boulder|grey)/.test(source.name)) {
+      material = shared.get(map) ?? materials.boulder(map, rock, rockNormal);
+      shared.set(map, material);
+    } else if (map) {
       material = shared.get(map) ?? (/^(fern|weed)/.test(source.name) ? materials.leaf(map)
         : /^(branch|stump|log)/.test(source.name) ? materials.textured(map, 0.12, 1.1) : materials.textured(map, 0.12, 0.85));
       shared.set(map, material);
