@@ -10,20 +10,24 @@ npm install
 npm run dev
 ```
 
-Testy logiki: `npm test`. Bramka i kl./s (przy działającym serwerze): `node scripts/check.mjs`.
+Testy logiki: `npm test`. Bramka i kl./s (przy działającym serwerze): `node scripts/check.mjs`;
+`FUZZ=1` to 2 minuty losowego wejścia, `OFFLINE=1` (po `npm run build`) to start bez serwera.
 
-Pliki w `public/assets/` powstają z `art/source/`:
+Pliki w `public/assets/` powstają z `art/source/` i zdjęć w `art/images/`:
 
 ```
 python -I scripts/download_assets.py
-sh scripts/build_water.sh           # dno i rośliny; --final dla pełnej jakości
+python scripts/read_photos.py          # gęstość kamieni, paleta, liście (pillow, numpy)
+sh scripts/build_terrain.sh --final    # rzeźba terenu i kafle podłoża
+sh scripts/build_props.sh --final      # kamienie, głazy, gałęzie, pień, rośliny, cienie
 blender --background --factory-startup --python art/blender/build_audio.py
 blender --background --factory-startup --python art/blender/build_duck.py
 npx gltf-transform meshopt public/assets/duck_male.glb public/assets/duck_male.glb
 npx gltf-transform meshopt public/assets/duck_female.glb public/assets/duck_female.glb
 ```
 
-Kaczki wymagają ręcznie pobranych plików ze Sketchfab (ścieżki w `art/blender/build_duck.py`).
+Kaczki wymagają ręcznie pobranych plików ze Sketchfab (ścieżki w `art/blender/build_duck.py`),
+a głazy, gałęzie i pień plików z Tripo w `art/source/tripo/` (lista w [ASSETS.md](ASSETS.md)).
 
 ## Struktura
 

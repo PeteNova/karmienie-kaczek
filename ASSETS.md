@@ -42,12 +42,26 @@ i [Duck_Walk](https://sketchfab.com/3d-models/duck-walk-free-415584bc3224484fba2
 
 Do roślin dochodzą maski przezroczystości z tych samych stron (CC0, ok. 1,1 MB).
 
-Razem ok. 145 MB. To materiał źródłowy; do gry trafią wypalone i skompresowane pliki.
-Trzciny, pałki wodne, lilie i karmę zrobię sam w Blenderze.
+Razem ok. 145 MB materiału źródłowego; do gry trafiają wypalone i skompresowane pliki.
 
-W grze są teraz użyte: ganges_river_pebbles (dno), rock_moss_set_01, grass_medium_02,
-fern_02, dead_tree_trunk i obie kaczki. Trzciny, pałki, lilie, niebo i chmury powstają
-w kodzie. Pozostałe pobrane pliki (w tym HDRI) zostają w `art/source/`, gra ich nie używa.
+W wersji 2.0 w grze są użyte: rock_moss_set_01 (kamyki i szare kamienie), mossy_rock (faktura
+kamienia), dead_tree_trunk (kłoda), fern_02 i weed_plant_02 (rośliny brzegu). Trawa, pałki wodne,
+muł, woda, niebo i odbicia drzew powstają w skryptach i w kodzie. Reszta zostaje w `art/source/`.
+
+## Modele z Tripo (wersja 2.0)
+
+Wygenerowane na koncie Tripo autora gry ze zdjęć z `art/images/` (poza gitem).
+
+| Model | Zdjęcie | Do czego |
+|---|---|---|
+| `rock2.glb` | rock_2.jpeg | trzy głazy |
+| `branch3.glb` | dry driftwood branch_2.jpeg | sucha gałąź |
+| `branch2.glb` | weathered driftwood branch_1.jpeg | omszała gałąź |
+| `stump_beaver.glb` | Pień drzewa z korzeniami.jpeg | pień |
+
+Spadające i pływające liście (`leaves.webp`) są wycięte ze zdjęcia wzorcowego `scene_2.jpeg`.
+Warunki korzystania z modeli Tripo zależą od planu konta, a prawa do zdjęć od ich źródła:
+jedno i drugie trzeba sprawdzić przed publicznym wydaniem.
 
 ## Dźwięki
 
