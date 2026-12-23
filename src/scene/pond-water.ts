@@ -74,20 +74,36 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
       uniform sampler2D uNoise;
       varying vec2 vUv;
       float n(vec2 p) { return textureLod(uNoise, p, 0.0).r; }
+      // Jedna korona: owal o środku w kierunku c, połowie szerokości w i wysokości h.
+      float tree(float u, float v, float ragged, float c, float w, float h) {
+        vec2 p = vec2((u - c + ragged * w * 0.8) / w, max(v - h * 0.45, 0.0) / (h * 0.55 + ragged * 0.2));
+        return 1.0 - smoothstep(0.7, 1.15, length(p));
+      }
       void main() {
         float u = (vUv.x * 2.0 - 1.0) * ${PANORAMA.u.toFixed(1)};
         float v = vUv.y * ${PANORAMA.v.toFixed(1)};
         vec3 sky = mix(vec3(0.5, 0.63, 0.82), vec3(0.13, 0.24, 0.45), smoothstep(0.0, 0.9, v));
         float cloud = smoothstep(0.46, 0.66, n(vec2(u * 0.5, v * 1.9) + 0.21) * 0.65 + n(vec2(u * 1.6, v * 5.0)) * 0.35);
         vec3 color = mix(sky, vec3(0.82, 0.76, 0.68), cloud * 0.85);
-        // Korony: kępy liści w dwóch pasmach po bokach, środek kadru otwarty na niebo.
+        // Korony: szereg drzew różnej wielkości; dalsze i mniejsze odbijają się krócej. Środek otwarty na niebo.
         float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.75 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.3;
-        float left = 1.0 - smoothstep(0.1, 0.3, abs(u + 0.46 + ragged * 0.6));
-        float right = 1.0 - smoothstep(0.12, 0.34, abs(u - 0.55 + ragged * 0.6));
-        float outer = smoothstep(0.78, 1.05, abs(u) + ragged * 0.5);
-        float low = (1.0 - smoothstep(0.1, 0.2, v - ragged * 0.35)) * smoothstep(0.14, 0.34, abs(u) + ragged * 0.2);
-        float crown = max(max(left * (1.0 - smoothstep(0.85, 1.35, v + ragged)), right * (1.0 - smoothstep(0.7, 1.2, v + ragged))),
-                          max(outer * (1.0 - smoothstep(0.95, 1.5, v + ragged)), low));
+        float crown = (1.0 - smoothstep(0.08, 0.18, v - ragged * 0.3)) * smoothstep(0.1, 0.24, abs(u) + ragged * 0.15);
+        crown = max(crown, tree(u, v, ragged, -1.25, 0.170, 0.72));
+        crown = max(crown, tree(u, v, ragged, -0.98, 0.130, 0.50));
+        crown = max(crown, tree(u, v, ragged, -0.78, 0.120, 0.61));
+        crown = max(crown, tree(u, v, ragged, -0.60, 0.090, 0.36));
+        crown = max(crown, tree(u, v, ragged, -0.45, 0.100, 0.49));
+        crown = max(crown, tree(u, v, ragged, -0.31, 0.070, 0.29));
+        crown = max(crown, tree(u, v, ragged, -0.20, 0.060, 0.37));
+        crown = max(crown, tree(u, v, ragged, -0.11, 0.045, 0.17));
+        crown = max(crown, tree(u, v, ragged, 0.13, 0.045, 0.16));
+        crown = max(crown, tree(u, v, ragged, 0.22, 0.065, 0.35));
+        crown = max(crown, tree(u, v, ragged, 0.34, 0.070, 0.26));
+        crown = max(crown, tree(u, v, ragged, 0.47, 0.100, 0.46));
+        crown = max(crown, tree(u, v, ragged, 0.63, 0.090, 0.33));
+        crown = max(crown, tree(u, v, ragged, 0.80, 0.120, 0.58));
+        crown = max(crown, tree(u, v, ragged, 1.00, 0.130, 0.47));
+        crown = max(crown, tree(u, v, ragged, 1.27, 0.170, 0.68));
         float leaf = n(vec2(u * 9.0, v * 6.0)), tone = n(vec2(u * 1.7, v * 1.3) + 0.63);
         vec3 foliage = mix(vec3(0.16, 0.12, 0.028), vec3(0.62, 0.33, 0.035), smoothstep(0.38, 0.62, tone));
         foliage = mix(foliage, vec3(0.42, 0.14, 0.02), smoothstep(0.58, 0.75, n(vec2(u * 2.3, v * 2.0) + 0.17)));

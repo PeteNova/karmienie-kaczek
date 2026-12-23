@@ -906,13 +906,13 @@ def build_placement():
             tufts += 1
     items += undergrowth(items)
     items += litter(items)
-    # Brzegi w głębi są rzadziej porośnięte (prawy najrzadziej), a przykrywają je liście.
+    # Brzegi w głębi są trochę rzadziej porośnięte (prawy bardziej), a między kępami leżą liście.
     thin = np.random.default_rng(SEED + 25)
     items = [i for i in items if not (i[0].startswith(("tuft_far", "tuft_low")) and i[3] < -4.5
-                                      and thin.random() > (0.08 if i[1] > 0 else 0.5))]
+                                      and thin.random() > (0.6 if i[1] > 0 else 0.75))]
     # Po prawej bez pałek wodnych przy brzegu w głębi.
     items = [i for i in items if not (i[0].startswith("tuft_reed") and i[1] > 0 and i[3] < -4.5)]
-    for side, wanted in ((1, 750), (-1, 450)):
+    for side, wanted in ((1, 230), (-1, 180)):
         placed = 0
         while placed < wanted:
             z = -4.0 - 19.0 * thin.random() ** 1.2
