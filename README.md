@@ -5,6 +5,9 @@ postęp: [ROADMAP.md](ROADMAP.md), assety i licencje: [ASSETS.md](ASSETS.md).
 
 ## Uruchomienie
 
+Na Windows: dwuklik w `Uruchom gre.cmd` (buduje grę, włącza serwer i otwiera przeglądarkę).
+Do pracy nad kodem:
+
 ```
 npm install
 npm run dev
