@@ -11,7 +11,7 @@ import { SUN_LOW } from '../scene/sunlight.ts';
 const TURN = 1.05;
 const Z = 0.2;
 
-export async function addDuckComparison(scene: THREE.Scene, camera: THREE.PerspectiveCamera): Promise<void> {
+export function addDuckLights(scene: THREE.Scene): void {
   // Natężenia dobrane do daylight() ze sceny, żeby kaczki świeciły jak teren i kamienie.
   const sun = new THREE.DirectionalLight(new THREE.Color(1.02, 0.89, 0.69), Math.PI / SUN_LOW.y);
   sun.position.copy(SUN_LOW);
@@ -20,6 +20,10 @@ export async function addDuckComparison(scene: THREE.Scene, camera: THREE.Perspe
     light.layers.enableAll();
     scene.add(light);
   }
+}
+
+export async function addDuckComparison(scene: THREE.Scene, camera: THREE.PerspectiveCamera): Promise<void> {
+  addDuckLights(scene);
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const load = async (url: string) => (await loader.loadAsync(url)).scene;

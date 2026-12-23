@@ -1,4 +1,4 @@
-"""Dodaje kaczkom szkielet i animacje; eksportuje public/assets/duck_{male,female}.glb.
+"""Dodaje kaczkom szkielet i animacje; eksportuje public/assets/duck_{male,female,male_tripo}.glb.
 
 blender --background --factory-startup --python art/blender/build_duck.py [-- --preview folder]
 
@@ -24,6 +24,10 @@ DUCKS = {
         file="duck_mariana/mariana_mallard.glb", length=0.57,
         neck=(-0.19, 0.04), mid=(-0.22, 0.18), head=(-0.22, 0.29), tail=0.27, water=-0.17,
         level=15),
+    # Kaczor z Tripo: długość 1, patrzy w przeciwną stronę (turn).
+    "male_tripo": dict(
+        file="tripo/drake.glb", length=0.62, turn=180,
+        neck=(-0.23, 0.0), mid=(-0.26, 0.07), head=(-0.27, 0.13), tail=0.3, water=-0.14),
 }
 TRIANGLES = 12000
 
@@ -71,6 +75,7 @@ def load(spec):
         bpy.ops.object.join()
     duck = bpy.context.view_layer.objects.active
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    duck.data.transform(__import__("mathutils").Matrix.Rotation(math.radians(spec.get("turn", 0)), 4, "Z"))
     for o in list(bpy.context.scene.objects):
         if o != duck:
             bpy.data.objects.remove(o)
@@ -255,7 +260,11 @@ def preview(rig_obj, folder, kind):
 
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+# -- --only male_tripo buduje jeden model i nie rusza pozostałych.
+only = argv[argv.index("--only") + 1] if "--only" in argv else None
 for kind, spec in DUCKS.items():
+    if only and kind != only:
+        continue
     duck = load(spec)
     rig_obj = rig(duck, spec)
     animate(rig_obj)
