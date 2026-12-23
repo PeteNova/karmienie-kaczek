@@ -48,7 +48,7 @@ Wszystkie urządzenia wywołują jedną akcję: `rzućKarmę(miejsce, ilość)`.
 |---|---|
 | Dotyk | stuknięcie rzuca, przeciąganie rozsypuje, wiele palców naraz, dłoń ignorowana |
 | Rysik | jak dotyk, nacisk zmienia ilość karmy |
-| Mysz | kliknięcie rzuca, przeciąganie rozsypuje, duży kursor-dłoń |
+| Mysz | kliknięcie rzuca, przeciąganie rozsypuje, kursor-woreczek z ziarnem |
 | Klawiatura | dowolny zwykły klawisz karmi blisko kaczek; strzałki przesuwają cel, spacja rzuca |
 
 Sprawdzone rozwiązania z branży:

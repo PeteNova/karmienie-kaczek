@@ -11,9 +11,10 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #243a2a; }
     canvas { display: block; touch-action: none; cursor: none; user-select: none; }
-    #hand { position: fixed; left: -28px; top: -8px; width: 88px; height: 88px; pointer-events: none; }
-    #hand svg { width: 100%; height: 100%; transition: transform .08s; filter: drop-shadow(0 3px 4px rgba(0,0,0,.45)); }
-    #hand.down svg { transform: scale(.85); }
+    /* Woreczek z ziarnem: otwór (16% x 45% obrazka) leży na wskaźniku myszy. */
+    #hand { position: fixed; left: -21px; top: -57px; width: 128px; height: 128px; pointer-events: none; }
+    #hand img { width: 100%; height: 100%; transform-origin: 16% 45%; transition: transform .12s; filter: drop-shadow(0 4px 5px rgba(0,0,0,.45)); }
+    #hand.down img { transform: rotate(-22deg) scale(.94); }
     html, body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
     #parent { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; z-index: 2; box-sizing: border-box; width: min(420px, 92vw); max-height: 90vh; overflow: auto; padding: 20px 24px; border: 0; border-radius: 16px; background: #fbf7ef; color: #2b2a26; font: 16px/1.4 system-ui, sans-serif; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
     #parent h1 { margin: 0 0 12px; font-size: 20px; }
@@ -26,9 +27,7 @@
   </style>
 </head>
 <body>
-  <div id="hand" hidden aria-hidden="true">
-    <svg viewBox="0 0 64 64"><path d="M22 6c3 0 5 2 5 5v17l2 .3V22c0-6 9-6 9 0v8l2 .3V26c0-5 8-5 8 0v7l1 .2c0-5 8-5 8 0v12c0 10-7 17-18 17h-6c-6 0-10-3-14-8L9 41c-3-4 3-9 7-5l1 2V11c0-3 2-5 5-5z" fill="#fff6e8" stroke="#5a4632" stroke-width="2.5" stroke-linejoin="round"/></svg>
-  </div>
+  <div id="hand" hidden aria-hidden="true"><img src="/assets/v2/bag.webp" alt="" draggable="false"></div>
   <dialog id="parent">
     <h1>Ustawienia dla rodzica</h1>
     <label>Głośność <input type="range" name="volume" min="0" max="1" step="0.05"></label>
