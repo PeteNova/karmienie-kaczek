@@ -751,10 +751,12 @@ def build_placement():
             occupy(x + p.x, z - p.y, 0.05 * s)
 
     # Drewno wyrzucone na brzeg: karpa z korzeniami i kłoda.
-    for model, px, py, wide, turn, roll in [("stump", 1180, 180, 290, 0, 0), ("log", 70, 205, 300, 62, 0.4)]:
+    for model, px, py, wide, turn, roll in [("stump", 1232, 166, 290, 0, 0), ("log", 70, 205, 300, 62, 0.4)]:
         x, z = pixel_to_terrain(px, py)
         s = wide * units_per_pixel(x, z)
-        q = (Euler((0, 0, math.radians(turn))).to_matrix() @ Euler((roll, 0, 0)).to_matrix()).to_quaternion()
+        # Pień pochylony wierzchołkiem w stronę wody (w lewo na ekranie).
+        lean = Euler((0, math.radians(-14 if model == "stump" else 0), 0)).to_matrix()
+        q = (lean @ Euler((0, 0, math.radians(turn))).to_matrix() @ Euler((roll, 0, 0)).to_matrix()).to_quaternion()
         world = np.array([q @ Vector(v) for v in coords(bpy.data.objects[model].data)]) * s
         gaps = world[:, 2] - layout.height(x + world[:, 0], z - world[:, 1])
         # Wciśnięte w muł: poniżej ziemi zostaje kilkanaście procent siatki.
