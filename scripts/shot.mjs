@@ -24,7 +24,7 @@ const send = (method, params = {}) => new Promise((r) => { waiting.set(++id, r);
 socket.onmessage = ({ data }) => {
   const m = JSON.parse(data);
   if (m.method === 'Runtime.exceptionThrown') console.log('BŁĄD', m.params.exceptionDetails.exception?.description);
-  if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) console.log(m.params.type, m.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 1500));
+  if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning', 'info'].includes(m.params.type)) console.log(m.params.type, m.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 1500));
   waiting.get(m.id)?.(m.result);
 };
 await send('Runtime.enable');

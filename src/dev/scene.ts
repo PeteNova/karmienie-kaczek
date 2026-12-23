@@ -1,6 +1,7 @@
 // Podgląd budowanej sceny z kamery gry (tylko serwer deweloperski): /scene.html
-// ?widok=bok pokazuje rzeźbę z ukosa, ?siatka=1 siatkę modelu.
+// ?goly=1 sam teren; ?widok=bok pokazuje rzeźbę z ukosa, ?siatka=1 siatkę modelu, ?pomiar=1 mierzy kl./s.
 import * as THREE from 'three';
+import { loadScenery } from '../scene/scenery.ts';
 import { loadTerrain } from '../scene/terrain.ts';
 import { frameCamera } from '../scene/view.ts';
 
@@ -9,8 +10,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setClearColor(0x8fa3b0);
 document.body.append(renderer.domElement);
 const scene = new THREE.Scene();
-const terrain = await loadTerrain(renderer.capabilities.getMaxAnisotropy());
+const terrain = await loadTerrain(4);
 scene.add(terrain);
+if (!query.has('goly')) scene.add((await loadScenery()).root);
 if (query.has('siatka')) (terrain.material as THREE.ShaderMaterial).wireframe = true;
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);
@@ -25,4 +27,18 @@ const draw = () => {
 };
 addEventListener('resize', draw);
 draw();
-document.documentElement.dataset.ready = '1';
+console.info('trójkąty', renderer.info.render.triangles, 'wywołania', renderer.info.render.calls);
+if (query.has('pomiar')) {
+  // Średnia liczba klatek na sekundę z 5 s, po sekundzie rozgrzewki.
+  let frames = 0;
+  let start = 0;
+  renderer.setAnimationLoop((now) => {
+    draw();
+    if (!start) start = now;
+    if (now - start > 1000) frames++;
+    if (now - start < 6000) return;
+    console.info('kl./s', ((frames - 1) / 5).toFixed(1), innerWidth, innerHeight);
+    renderer.setAnimationLoop(null);
+    document.documentElement.dataset.ready = '1';
+  });
+} else document.documentElement.dataset.ready = '1';
