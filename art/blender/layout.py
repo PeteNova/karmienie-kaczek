@@ -12,7 +12,8 @@ import numpy as np
 W, H = 1344, 756
 CAMERA = (0.0, 2.0, 3.5)
 FOV, PITCH = math.radians(50), math.radians(29)
-SUN = np.array((0.45, 0.8, 0.35)) / np.linalg.norm((0.45, 0.8, 0.35))
+# Na zdjęciu słońce jest nisko z prawej, lekko zza sceny; to samo w src/scene/sunlight.ts.
+SUN = np.array((0.8, 0.56, -0.16)) / np.linalg.norm((0.8, 0.56, -0.16))
 
 # Linia brzegu na zdjęciu, od strony kamery w głąb; poza kadrem dociągnięta.
 SHORE_LEFT = [(-260, 260), (-90, 178), (0, 140), (60, 122), (110, 108), (200, 82), (250, 58), (300, 30), (335, 0)]

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GRADE_GLSL } from './grade.ts';
 import { createCloudTexture } from './sky.ts';
+import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 
 /** Bok kafla podłoża w jednostkach gry; to samo w art/blender/build_terrain.py. */
 const TILE = 2;
@@ -29,7 +30,7 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
   mesh.geometry.setAttribute('weights', mesh.geometry.getAttribute('_weights'));
   mesh.geometry.deleteAttribute('_weights');
   mesh.material = new THREE.ShaderMaterial({
-    uniforms: { uMud: { value: tiles[0] }, uSand: { value: tiles[1] }, uGravel: { value: tiles[2] }, uShadow: { value: shadow }, uNoise: { value: createCloudTexture(256) } },
+    uniforms: { uMud: { value: tiles[0] }, uSand: { value: tiles[1] }, uGravel: { value: tiles[2] }, uShadow: { value: shadow }, uNoise: { value: createCloudTexture(256) }, ...sunUniforms },
     vertexShader: /* glsl */ `
       attribute vec4 weights; // światło, muł, żwir, ląd
       varying vec4 vWeights;
@@ -46,6 +47,7 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
       varying vec4 vWeights;
       varying vec3 vWorld;
       ${GRADE_GLSL}
+      ${SUN_GLSL}
       void main() {
         vec2 p = vWorld.xz;
         vec2 uv = p / ${TILE.toFixed(1)};
@@ -74,12 +76,14 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
           }
         }
         color *= 0.55 + 0.9 * macro.r;
-        // Cienie kamieni, głazów i trawy, wypalone w Blenderze.
+        // Miękkie zaciemnienie przy kamieniach i w szczelinach, wypalone w Blenderze.
         vec2 s = vec2((p.x - ${SHADOW.x0.toFixed(1)}) / ${(SHADOW.x1 - SHADOW.x0).toFixed(1)},
                       1.0 - (p.y - ${SHADOW.z0.toFixed(1)}) / ${(SHADOW.z1 - SHADOW.z0).toFixed(1)});
         vec2 edge = smoothstep(0.0, 0.06, s) * smoothstep(0.0, 0.06, 1.0 - s);
-        float shadow = mix(0.75, max(texture2D(uShadow, s).r, 0.3), edge.x * edge.y);
-        gl_FragColor = vec4(grade(color * vWeights.x * shadow, p.y), 1.0);
+        float open = mix(0.8, max(texture2D(uShadow, s).r, 0.2), edge.x * edge.y);
+        // Kafle mają słońce w sobie; tu odejmuje się je tam, gdzie pada cień.
+        vec3 daylit = vec3(0.34, 0.35, 0.37) * open + vec3(0.98, 0.89, 0.75) * vWeights.x * sunlit(vWorld + vec3(0.0, 0.012, 0.0)) * mix(0.6, 1.0, open);
+        gl_FragColor = vec4(grade(color * daylit, p.y), 1.0);
         #include <colorspace_fragment>
       }`,
   });

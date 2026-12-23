@@ -97,6 +97,7 @@ async function start(): Promise<void> {
   const sound = new Sound();
   const demo = new Demo();
   const applySettings = () => {
+    if (quality.setMode(settings.graphics)) resize();
     sound.settings(settings.volume, settings.ambient);
     const count = Math.min(settings.ducks, quality.current.maxDucks);
     if (count !== flock.ducks.length) flock.setCount(count);
@@ -148,6 +149,10 @@ async function start(): Promise<void> {
     if (quality.update(timer.getDelta())) {
       applySettings();
       resize();
+    }
+    if (panel.open()) {
+      const { width, height } = renderer.domElement;
+      panel.showFps(`${Math.round(quality.fps)} kl./s, obraz ${width}×${height}`);
     }
     time += dt;
     frames++;

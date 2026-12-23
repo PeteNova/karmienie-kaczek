@@ -124,3 +124,23 @@ test('jakość spada tylko przy wolnych klatkach i ma dolną granicę', () => {
   play(quality, 20, 120);
   assert.equal(quality.level, LEVELS.length - 1);
 });
+
+test('grafika: dopasowanie do 60 kl./s, stały poziom i złe dane', () => {
+  const play = (quality: Quality, fps: number, seconds: number) => {
+    for (let i = 0; i < seconds * fps; i++) quality.update(1 / fps);
+  };
+  const quality = new Quality();
+  play(quality, 45, 60);
+  assert.equal(quality.level, 0); // do 30 kl./s wystarcza
+  quality.setMode('auto60');
+  play(quality, 50, 9);
+  assert.equal(quality.level, 1);
+  play(quality, 60, 60);
+  assert.equal(quality.level, 1);
+  assert.equal(Math.round(quality.fps), 60);
+  assert.equal(quality.setMode('3'), true);
+  play(quality, 15, 60);
+  assert.equal(quality.level, 3); // ręczny poziom się nie zmienia
+  assert.equal(sanitize({ graphics: 'auto60' }).graphics, 'auto60');
+  assert.equal(sanitize({ graphics: '9' }).graphics, DEFAULTS.graphics);
+});

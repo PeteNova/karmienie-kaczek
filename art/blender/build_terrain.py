@@ -174,7 +174,7 @@ def build_tile(kind):
     world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.72, 0.8, 0.95, 1)
     world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.75
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy = 3.0
+    sun.data.energy = 2.5 / layout.SUN[1]  # tyle samo światła na płaskim przy każdej wysokości słońca
     sun.data.color = (1, 0.93, 0.82)
     sun.data.angle = math.radians(4)
     sun.rotation_euler = to_blender(*layout.SUN).to_track_quat("Z", "Y").to_euler()

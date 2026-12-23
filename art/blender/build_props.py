@@ -4,7 +4,7 @@ blender --background --factory-startup --python art/blender/build_props.py -- [m
 
 models: public/assets/v2/props.glb (otoczaki w 3 gęstościach siatki, głazy, gałąź, kępy trawy)
 place:  public/assets/v2/placement.json (stałe ziarno losowości) i art/v2/placement.npz dla cieni
-shadow: public/assets/v2/shadow.jpg (cienie i zacienienie od modeli, padające na teren)
+shadow: public/assets/v2/shadow.jpg (miękkie zaciemnienie terenu przy modelach; cienie od słońca liczy gra)
 """
 import json
 import math
@@ -26,11 +26,11 @@ SEED = 20261223
 # Zakres mapy cieni; te same liczby ma src/scene/terrain.ts.
 SX, SZ = (-8.5, 8.5), (-9.0, 4.5)
 LODS = (240, 100, 40)
-SHAPES = 10
+SHAPES = 16
 
 # Kolory odczytane ze zdjęcia (scripts/read_photos.py), z udziałem; ciemne szarości dobrane do cieni.
 COLORS = [((132, 126, 114), 18), ((148, 141, 127), 12), ((166, 158, 142), 4), ((104, 103, 97), 20), ((82, 86, 86), 14),
-          ((112, 118, 118), 9), ((145, 129, 106), 8), ((155, 138, 112), 5), ((172, 153, 124), 2),
+          ((112, 118, 118), 9), ((112, 114, 92), 7), ((118, 98, 90), 5), ((78, 88, 98), 5), ((146, 112, 62), 3), ((176, 168, 152), 3), ((145, 129, 106), 8), ((155, 138, 112), 5), ((172, 153, 124), 2),
           ((106, 88, 66), 6), ((120, 99, 73), 5), ((129, 92, 62), 2), ((142, 101, 70), 2), ((112, 74, 53), 1)]
 
 
@@ -108,7 +108,7 @@ def make_pebbles():
         co /= np.abs(co).max(0)
         set_coords(source, co)
         # Kula naciągnięta na kamień: gładka powierzchnia bez krawędzi i dziur oryginału.
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=5, radius=1)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=1)
         ball = bpy.context.object
         target = link("target", source)
         bpy.context.view_layer.update()
@@ -122,16 +122,17 @@ def make_pebbles():
         shape = unit * np.clip(radius, 0.45, 1.5)[:, None]
         set_coords(ball.data, shape)
         smooth = ball.modifiers.new("s", "SMOOTH")
-        smooth.factor, smooth.iterations = 0.5, 55
+        smooth.factor, smooth.iterations = 0.5, int(rng.integers(5, 20))
         bpy.context.view_layer.update()
         mesh = bpy.data.meshes.new_from_object(ball.evaluated_get(bpy.context.evaluated_depsgraph_get()))
         co = coords(mesh)
         co -= (co.min(0) + co.max(0)) / 2
         co /= np.abs(co).max(0)
         unit = co / np.linalg.norm(co, axis=1, keepdims=True)
-        co = co * 0.6 + unit * 0.4
-        # Jak na zdjęciach: płaskie, mniej lub bardziej wydłużone; najdłuższy bok = 1.
-        co *= np.array((1, rng.uniform(0.62, 0.92), rng.uniform(0.21, 0.33))) * 0.5
+        rounding = rng.uniform(0.12, 0.5)
+        co = co * (1 - rounding) + unit * rounding
+        # Jak na zdjęciach: płaskie płytki, wydłużone i kilka krąglejszych; najdłuższy bok = 1.
+        co *= np.array((1, rng.uniform(0.5, 0.95), rng.uniform(0.4, 0.55) if i % 5 == 4 else rng.uniform(0.17, 0.36))) * 0.5
         set_coords(mesh, co)
         bpy.data.objects.remove(ball)
         bpy.data.objects.remove(target)
@@ -280,6 +281,160 @@ def make_tufts():
         link(name, mesh)
 
 
+def make_litter():
+    """Drobiazgi na mule: grudki ziemi, patyczki i zwinięte liście (rysunek liści w leaves.webp, 4 x 2 pola)."""
+    rng = np.random.default_rng(SEED + 4)
+    plain = bpy.data.materials.new("litter")
+    for i in range(3):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.5)
+        ball = bpy.context.object
+        co = coords(ball.data) * (1 + rng.normal(0, 0.16, (len(ball.data.vertices), 1))) * (1, rng.uniform(0.6, 0.9), rng.uniform(0.45, 0.7))
+        mesh = ball.data.copy()
+        set_coords(mesh, co)
+        bpy.data.objects.remove(ball)
+        mesh.materials.clear()
+        link(f"clod_{i}", mesh)
+    for i in range(3):
+        verts, faces = [], []
+        steps = 6
+        side = np.cumsum(rng.normal(0, 0.035, (steps + 1, 2)), axis=0)
+        for k in range(steps + 1):
+            w = 0.022 * (1 - 0.6 * k / steps)
+            for a in range(4):
+                verts.append((k / steps - 0.5, side[k, 0] + math.cos(a * math.pi / 2) * w, side[k, 1] * 0.4 + math.sin(a * math.pi / 2) * w))
+                if k:
+                    b = (a + 1) % 4
+                    faces.append((4 * k - 4 + a, 4 * k - 4 + b, 4 * k + b, 4 * k + a))
+        mesh = bpy.data.meshes.new(f"twig_{i}")
+        mesh.from_pydata(verts, [], [f[::-1] for f in faces])
+        mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), bool))
+        mesh.update()
+        link(f"twig_{i}", mesh)
+    n = 5
+    for i in range(8):
+        u, v = np.meshgrid(np.linspace(0, 1, n), np.linspace(0, 1, n))
+        x, y = u - 0.5, v - 0.5
+        z = x * x * rng.uniform(0.2, 0.7) + y * y * rng.uniform(-0.2, 0.6) + x * y * rng.uniform(-0.5, 0.5) + 0.02
+        mesh = bpy.data.meshes.new(f"leaf_{i}")
+        k = np.arange((n - 1) * n).reshape(n - 1, n)[:, :-1].ravel()
+        mesh.from_pydata(np.stack([x, y, z], -1).reshape(-1, 3), [], np.stack([k, k + 1, k + n + 1, k + n], 1))
+        mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), bool))
+        layer = mesh.uv_layers.new(name="UVMap")
+        index = np.empty(len(mesh.loops), int)
+        mesh.loops.foreach_get("vertex_index", index)
+        uv = np.stack([(i % 4 + 0.02 + 0.96 * u) / 4, 1 - (i // 4 + 0.98 - 0.96 * v) / 2], -1).reshape(-1, 2)
+        layer.data.foreach_set("uv", uv[index].ravel())
+        mesh.materials.append(plain)
+        link(f"leaf_{i}", mesh)
+
+
+def textured(name, pixels):
+    """Materiał z jedną teksturą (kolor i przezroczystość) z tablicy wiersze x kolumny x 4."""
+    h, w = pixels.shape[:2]
+    im = bpy.data.images.new(name, w, h, alpha=True)
+    im.pixels.foreach_set(pixels.ravel().astype(np.float32))
+    im.pack()
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    node = m.node_tree.nodes.new("ShaderNodeTexImage")
+    node.image = im
+    bsdf = m.node_tree.nodes["Principled BSDF"]
+    m.node_tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+    if pixels[..., 3].min() < 0.99:
+        m.node_tree.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
+    return m
+
+
+def pixels_of(image):
+    w, h = image.size
+    return np.array(image.pixels[:]).reshape(h, w, 4)
+
+
+def make_stump():
+    """Wyschnięty pień z korzeniami: model z Tripo ze zdjęcia art/images/sun-bleached driftwood.jpeg."""
+    mesh = decimate(import_meshes(SRC / "tripo/driftwood.glb")[0], 9000)
+    px = pixels_of(image_of(mesh))[::2, ::2]
+    mesh.materials.clear()
+    mesh.materials.append(textured("driftwood", px))
+    link("stump", mesh)
+
+
+def make_plants():
+    """Kłoda, paprocie i rośliny brzegu z Poly Haven oraz pałki wodne."""
+    rng = np.random.default_rng(SEED + 6)
+    log = decimate(import_meshes(SRC / "models/dead_tree_trunk/dead_tree_trunk.gltf")[0], 3200)
+    px = pixels_of(image_of(log))[::2, ::2]
+    grey = px[..., :3] @ (0.3, 0.59, 0.11)
+    # Wybielona słońcem, ale cieplejsza od karpy.
+    px[..., :3] = np.clip((px[..., :3] * 0.55 + grey[..., None] * np.array((1.02, 0.97, 0.88)) * 0.45) ** 0.72, 0, 1)
+    co = coords(log)
+    co -= (co.min(0) + co.max(0)) / 2
+    co /= np.ptp(co[:, 0])
+    co[:, 2] -= co[:, 2].min()
+    set_coords(log, co)
+    log.materials.clear()
+    log.materials.append(textured("log", px))
+    link("log", log)
+
+    for plant, picks, tris in [("fern_02", (0, 2, 3), 1100), ("weed_plant_02", (0, 1, 2), 800)]:
+        name = plant.split("_")[0]
+        meshes = import_meshes(SRC / f"models/{plant}/{plant}.gltf")
+        px = pixels_of(image_of(meshes[0]))[::2, ::2].copy()
+        mask = bpy.data.images.load(str(SRC / f"models/{plant}/textures/{plant}_alpha_1k.png"))
+        px[..., 3] = pixels_of(mask)[::2, ::2, 0]
+        material = textured(name, px)
+        for i, k in enumerate(picks):
+            m = decimate(meshes[k], tris)
+            co = coords(m)
+            co[:, :2] -= (co[:, :2].min(0) + co[:, :2].max(0)) / 2
+            co[:, 2] -= max(co[:, 2].min(), 0)
+            set_coords(m, co / np.ptp(co, axis=0).max())
+            m.materials.clear()
+            m.materials.append(material)
+            link(f"{name}_{i}", m)
+
+    grass = bpy.data.materials.get("grass") or bpy.data.materials.new("grass")
+    for i in range(2):
+        verts, faces, colors = [], [], []
+
+        def strip(foot, lean, height, bend, width, root, tip, steps=5):
+            base = len(verts)
+            side = np.array((-math.sin(lean), math.cos(lean), 0))
+            for k in range(steps + 1):
+                t = k / steps
+                p = np.array((*foot, 0.0)) + np.array((math.cos(lean), math.sin(lean), 0)) * bend * t ** 2.2 + np.array((0, 0, height * (t - 0.12 * bend * t ** 3)))
+                w = width * (1 - t ** 2.5) * 0.5 + 0.0015
+                verts.extend([tuple(p - side * w), tuple(p + side * w)])
+                colors.extend([(*(root + (tip - root) * t ** 0.7), 1)] * 2)
+                if k:
+                    b = base + 2 * k
+                    faces.append((b - 2, b - 1, b + 1, b))
+            return p
+
+        for _ in range(24):
+            foot = rng.normal(0, 0.055, 2)
+            strip(foot, rng.random() * math.tau, rng.uniform(0.6, 0.95), rng.uniform(0.05, 0.42), 0.012, linear((66, 58, 28)),
+                  linear([(170, 138, 72), (138, 126, 58), (196, 160, 92)][rng.integers(3)]) * rng.uniform(0.7, 1.15))
+        for _ in range(6):
+            foot, lean = rng.normal(0, 0.06, 2), rng.random() * math.tau
+            top = strip(foot, lean, rng.uniform(0.75, 1.0), rng.uniform(0.02, 0.12), 0.008, linear((92, 82, 42)), linear((168, 140, 84)), 3)
+            # Brązowa pałka: sześciokątny walec.
+            base, brown = len(verts), linear((92, 54, 30)) * rng.uniform(0.75, 1.25)
+            for z, r in ((-0.17, 0.004), (-0.16, 0.014), (-0.03, 0.013), (-0.015, 0.003)):
+                for a in range(6):
+                    verts.append((top[0] + math.cos(a * math.tau / 6) * r, top[1] + math.sin(a * math.tau / 6) * r, top[2] + z))
+                    colors.append((*(brown * (0.8 + 0.4 * (a % 2))), 1))
+            for k in range(3):
+                for a in range(6):
+                    b = (a + 1) % 6
+                    faces.append((base + 6 * k + a, base + 6 * k + b, base + 6 * k + 6 + b, base + 6 * k + 6 + a))
+        mesh = bpy.data.meshes.new(f"tuft_reed_{i}")
+        mesh.from_pydata(verts, [], faces)
+        mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.array(colors, float).ravel())
+        mesh.materials.append(grass)
+        link(f"tuft_reed_{i}", mesh)
+
+
 def build_models():
     if "models" in ARGS:
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -289,13 +444,16 @@ def build_models():
     else:
         # Sama trawa: kamienie zostają z ostatniej budowy.
         bpy.ops.wm.open_mainfile(filepath=str(WORK / "props.blend"))
-        for o in [o for o in bpy.data.objects if o.name.startswith("tuft")]:
+        for o in [o for o in bpy.data.objects if o.name.startswith(("tuft", "clod", "twig", "leaf", "stump", "log", "fern", "weed"))]:
             bpy.data.meshes.remove(o.data)
     make_tufts()
+    make_litter()
+    make_stump()
+    make_plants()
     bpy.ops.wm.save_as_mainfile(filepath=str(WORK / "props.blend"), compress=True)
     bpy.ops.export_scene.gltf(filepath=str(OUT / "props.glb"), export_format="GLB", export_yup=True,
                               export_vertex_color="ACTIVE", export_all_vertex_colors=False,
-                              export_image_format="JPEG", export_image_quality=88, export_animations=False)
+                              export_image_format="AUTO", export_image_quality=88, export_animations=False)
     print("MODELS", len(bpy.data.objects), round((OUT / "props.glb").stat().st_size / 1e6, 2), "MB", flush=True)
 
 
@@ -337,7 +495,7 @@ def density_at(x, z):
 def undergrowth(items):
     """Poszycie na brzegach i pod kępami; część kęp dostaje zielony odcień. Osobne losowanie nie rusza kamieni."""
     rng = np.random.default_rng(SEED + 9)
-    boulders = [(i[1], i[3], i[5][0] * 0.42) for i in items if i[0].startswith(("boulder", "grey"))]
+    boulders = [(i[1], i[3], i[5][0] * (0.2 if i[0] in ("stump", "log") else 0.42)) for i in items if i[0].startswith(("boulder", "grey", "stump", "log"))]
     spots = []
     for n, (name, x, y, z, q, s, c) in enumerate(items):
         if name.startswith("tuft_far"):
@@ -376,6 +534,36 @@ def undergrowth(items):
 
 
 gap_cell = 0.45
+
+
+def litter(items):
+    """Grudki w mule i przy brzegach, patyczki i pojedyncze suche liście; osobne losowanie nie rusza kamieni."""
+    rng = np.random.default_rng(SEED + 12)
+    boulders = [(i[1], i[3], i[5][0] * 0.5) for i in items if i[0].startswith(("boulder", "grey"))]
+    out = []
+    for kind, models, count, low, high, near, far in [("clod", 3, 1500, 0.02, 0.075, 3.3, -9), ("twig", 3, 230, 0.1, 0.34, 3.0, -10),
+                                                      ("leaf", 8, 80, 0.13, 0.21, 2.6, -8)]:
+        placed = 0
+        while placed < count:
+            z = near - (near - far) * rng.random() ** 1.5
+            x = rng.uniform(-1, 1) * (0.83 * view_depth(0, z) * 1.12 + 0.2)
+            wet, land = float(layout.mud(x, z)), float(layout.inland(x, z))
+            chance = {"clod": 0.04 + wet, "twig": 0.35 + 0.4 * wet + (0.5 if land > -0.6 else 0), "leaf": 0.3 + 0.3 * wet + (0.6 if land > -0.8 else 0)}[kind]
+            if land > 0.35 or rng.random() > chance or any(math.hypot(x - a, z - b) < r for a, b, r in boulders):
+                continue
+            s = low + (high - low) * rng.random() ** 1.7
+            e = 0.05
+            nx = float(layout.height(x - e, z) - layout.height(x + e, z)) / (2 * e)
+            nz = float(layout.height(x, z - e) - layout.height(x, z + e)) / (2 * e)
+            tilt = 0.25 if kind == "leaf" else 0.06
+            q = (Vector((0, 0, 1)).rotation_difference(Vector((nx, -nz, 1)).normalized())
+                 @ Euler((rng.normal(0, tilt), rng.normal(0, tilt), rng.random() * math.tau)).to_quaternion())
+            lift = {"clod": 0.08 * s, "twig": 0.02 * s + 0.006, "leaf": 0.022}[kind]
+            tone = {"clod": linear((98, 74, 52)), "twig": linear((112, 88, 64)), "leaf": np.array((0.8, 0.74, 0.66))}[kind] * rng.uniform(0.55, 1.15)
+            out.append((f"{kind}_{rng.integers(models)}", x, float(layout.height(x, z)) + lift, z, q, (s, s, s), tuple(tone)))
+            placed += 1
+    print("PLACED drobiazgi:", len(out))
+    return out
 
 
 def drop_overlaps(items, half_size, limit=0.14):
@@ -442,7 +630,7 @@ def build_placement():
         s = wide * units_per_pixel(x, z) * 1.12  # część szerokości schodzi pod ziemię
         q = Euler((0, 0, math.radians(turn))).to_quaternion()
         y = ground(x, z, s * 0.45) - s * 0.05
-        items.append((model, x, y, z, q, (s, s, s), (1, 1, 1)))
+        items.append((model, x, y, z, q, (s, s, s), (0.7, 0.68, 0.64) if model.startswith("grey") else (0.86, 0.85, 0.82)))
         occupy(x, z, s * 0.43)
 
     # Gałęzie ze scene_2.jpeg: środek, długość na zdjęciu i kierunek.
@@ -460,6 +648,41 @@ def build_placement():
         for t in (-0.35, -0.12, 0.12, 0.35):
             p = q @ Vector((0, t * s, 0))
             occupy(x + p.x, z - p.y, 0.05 * s)
+
+    # Drewno wyrzucone na brzeg: karpa z korzeniami i kłoda.
+    for model, px, py, wide, turn, roll in [("stump", 1175, 182, 360, 288, 0), ("log", 70, 205, 300, 62, 0.4)]:
+        x, z = pixel_to_terrain(px, py)
+        s = wide * units_per_pixel(x, z)
+        q = (Euler((0, 0, math.radians(turn))).to_matrix() @ Euler((roll, 0, 0)).to_matrix()).to_quaternion()
+        world = np.array([q @ Vector(v) for v in coords(bpy.data.objects[model].data)]) * s
+        gaps = world[:, 2] - layout.height(x + world[:, 0], z - world[:, 1])
+        # Wciśnięte w muł: poniżej ziemi zostaje kilkanaście procent siatki.
+        y = -float(np.sort(gaps)[int(len(gaps) * (0.05 if model == "stump" else 0.2))])
+        items.append((model, x, y, z, q, (s, s, s), (0.74, 0.65, 0.54) if model == "stump" else (1.25, 1.15, 1.0)))
+        low = world[(gaps + y > -0.05) & (gaps + y < 0.1)]
+        for cx, cy in {(round(a / 0.08), round(b / 0.08)) for a, b in low[:, :2]}:
+            occupy(x + cx * 0.08, z - cy * 0.08, 0.05)
+
+    # Pałki wodne, paprocie i drobne rośliny brzegu.
+    extra = np.random.default_rng(SEED + 15)
+    for px, py, tall in [(205, 40, 95), (232, 36, 80), (22, 100, 120), (1145, 48, 85), (1296, 100, 125), (1326, 92, 110)]:
+        x, z = pixel_to_terrain(px, py)
+        s = tall * units_per_pixel(x, z)
+        items.append((f"tuft_reed_{extra.integers(2)}", x, ground(x, z, 0.1) - 0.02, z, Euler((0, 0, extra.random() * 6)).to_quaternion(), (s, s, s), (1, 1, 1)))
+        occupy(x, z, 0.1)
+    for kind, wanted, low, high, near, far, inner, outer in [("fern", 22, 0.55, 0.95, 0.5, -11, 0.15, 2.5), ("weed", 46, 0.16, 0.32, 2.5, -9, -0.55, 0.5)]:
+        placed = 0
+        while placed < wanted:
+            z = near - (near - far) * extra.random() ** 1.3
+            x = extra.uniform(-1, 1) * 0.85 * view_depth(0, z) * 1.15
+            if not inner < float(layout.inland(x, z)) < outer or not free(x, z, 0.12):
+                continue
+            s = extra.uniform(low, high)
+            # Jesień: od zieleni po żółć i brąz.
+            tone = np.array([(1.7, 1.5, 1.1), (2.6, 1.7, 0.8), (2.8, 1.45, 0.7)][extra.integers(3)]) * extra.uniform(0.75, 1.1)
+            items.append((f"{kind}_{extra.integers(3)}", x, ground(x, z, 0.08) - 0.01, z, Euler((0, 0, extra.random() * 6.28)).to_quaternion(), (s, s, s), tuple(tone)))
+            occupy(x, z, 0.35 * s if kind == "fern" else 0.05)
+            placed += 1
 
     # Kępy trawy ze zdjęć: podstawa i wysokość.
     def tuft(x, z, tall, far):
@@ -500,7 +723,7 @@ def build_placement():
     half_size = [np.ptp(s, axis=0) / 2 for s in shapes]
     stats = {}
     for low, high, wanted, near, far, power in [(0.20, 0.27, 380, 3.2, -9, 0.9), (0.18, 0.31, 1600, -5.0, -21, 0.7),
-                                                (0.145, 0.20, 1900, 3.4, -9, 0.9), (0.09, 0.145, 2300, 3.6, -8, 0.9),
+                                                (0.11, 0.21, 2100, 3.4, -9, 0.9), (0.07, 0.13, 2300, 3.6, -8, 0.9),
                                                 (0.05, 0.09, 2200, 3.6, -4.5, 0.9)]:
         placed = 0
         # Losowanie w układzie kadru: równomiernie na ekranie, więc w głębi kamienie są rzadsze na metr.
@@ -524,7 +747,7 @@ def build_placement():
             nx = float(layout.height(x - e, z) - layout.height(x + e, z)) / (2 * e)
             nz = float(layout.height(x, z - e) - layout.height(x, z + e)) / (2 * e)
             up = Vector((nx, -nz, 1)).normalized()
-            tilt_x, tilt_y, yaw = rng.normal(0, 0.07), rng.normal(0, 0.07), rng.random() * math.tau
+            tilt_x, tilt_y, yaw = rng.normal(0, 0.13), rng.normal(0, 0.13), rng.random() * math.tau
             q = Vector((0, 0, 1)).rotation_difference(up) @ Euler((tilt_x, tilt_y, yaw)).to_quaternion()
             # Obrys kamienia przy ziemi: najniższy punkt terenu wzdłuż całej krawędzi.
             a = np.arange(16) * math.tau / 16
@@ -536,7 +759,7 @@ def build_placement():
             y = min(y, rim + 0.66 * hz)  # Żaden brzeg nie wisi nad ziemią.
             pixels = s / units_per_pixel(x, z) * 1080 / layout.H
             lod = 0 if pixels > 52 else 1 if pixels > 24 else 2
-            tone = palette[rng.choice(len(palette), p=probability)] * rng.uniform(0.62, 1.12) * rng.uniform(0.97, 1.03, 3)
+            tone = palette[rng.choice(len(palette), p=probability)] * rng.uniform(0.5, 1.2) * rng.uniform(0.97, 1.03, 3)
             items.append((f"pebble_{k}_{lod}", x, y, z, q, (s, s, s), tuple(tone)))
             occupy(x, z, r)
             placed += 1
@@ -546,6 +769,7 @@ def build_placement():
 
     items = drop_overlaps(items, half_size)
     items += undergrowth(items)
+    items += litter(items)
     groups = {}
     for model, x, y, z, q, s, c in items:
         # Skala Blendera (x, y, z) to w grze (x, z, y).
@@ -587,6 +811,8 @@ def build_shadow():
         if o.name != "bed":
             o.hide_render = True
     for name, row in zip(data["names"], data["rows"]):
+        if str(name).startswith(("leaf", "fern", "weed")):
+            continue  # płaskie karty z wyciętym kształtem
         if not (SX[0] - 1 < row[0] < SX[1] + 1 and SZ[0] - 1 < row[2]):
             continue
         o = link("s", bpy.data.objects[str(name)].data)
@@ -598,13 +824,9 @@ def build_shadow():
     world = bpy.data.worlds.new("sky")
     scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.75
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1
     world.node_tree.nodes["Background"].inputs["Color"].default_value = (1, 1, 1, 1)
-    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy, sun.data.angle = 3.0, math.radians(5)
-    s = layout.SUN
-    sun.rotation_euler = Vector((s[0], -s[2], s[1])).to_track_quat("Z", "Y").to_euler()
-    scene.collection.objects.link(sun)
+    # Samo światło nieba: cienie od słońca liczy gra (src/scene/sunlight.ts).
     camera = bpy.data.objects.new("top", bpy.data.cameras.new("top"))
     scene.collection.objects.link(camera)
     scene.camera = camera

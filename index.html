@@ -20,6 +20,7 @@
     #parent label { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 44px; }
     #parent input[type=range] { width: 180px; }
     #parent input[type=checkbox] { width: 24px; height: 24px; }
+    #parent select { min-height: 40px; max-width: 220px; font: inherit; }
     #parent button { width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 10px; background: #2f6b4f; color: #fff; font: inherit; }
     #parent details { margin-top: 12px; font-size: 13px; }
   </style>
@@ -35,6 +36,18 @@
     <label>Odgłosy natury <input type="checkbox" name="ambient"></label>
     <label>Pokaz po 20 s bezczynności <input type="checkbox" name="demo"></label>
     <label>Pełny ekran <input type="checkbox" name="fullscreen"></label>
+    <label>Grafika
+      <select name="graphics">
+        <option value="auto60">Dopasuj do 60 kl./s</option>
+        <option value="auto30">Dopasuj do 30 kl./s</option>
+        <option value="0">Najwyższa</option>
+        <option value="1">Wysoka</option>
+        <option value="2">Średnia</option>
+        <option value="3">Niska</option>
+        <option value="4">Najniższa</option>
+      </select>
+    </label>
+    <label>Płynność teraz <output>–</output></label>
     <button type="button">Wróć do zabawy</button>
     <details>
       <summary>Autorzy i licencje</summary>
