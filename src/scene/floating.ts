@@ -50,9 +50,9 @@ const SINK = 4;
 const SPECIES = [0.85, 1, 0.9, 0.85, 1.05, 1.4, 1.3, 0.95];
 const sizeOf = (tile: number) => (tile < 8 ? 1 : SPECIES[tile - 8]!);
 
-/** Pole atlasu z dwóch losowań: klony (0-2) najczęstsze, potem nowe gatunki, reszta to pozostałe ze zdjęcia. */
+/** Pole atlasu z dwóch losowań: klony (0-2) najczęstsze, potem dęby (3-7), reszta to lipa, buk i osika (9-11). */
 const tileOf = (group: number, which: number) =>
-  group < 0.4 ? Math.floor(which * 3) : group < 0.55 ? 3 + Math.floor(which * 5) : 8 + Math.floor(which * 8);
+  group < 0.4 ? Math.floor(which * 3) : group < 0.7 ? 3 + Math.floor(which * 5) : 9 + Math.floor(which * 3);
 
 interface Falling {
   born: number;
