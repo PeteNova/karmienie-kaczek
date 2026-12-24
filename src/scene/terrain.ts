@@ -14,10 +14,10 @@ const TILE = 2;
 const SINK_FROM = -0.7;
 const SINK_TO = -2.1;
 const SHALLOW_Y = -0.38;
-/** Dopiero na końcu sceny dno stopniowo schodzi w głębinę. */
-const DEEP_FROM = -2.2;
-const DEEP_TO = -5.5;
-const DEEP_Y = -1.45;
+/** Im dalej w głąb, tym głębiej: dno schodzi od środka stawu do końca sceny. */
+const DEEP_FROM = -0.6;
+const DEEP_TO = -6;
+const DEEP_Y = -2.2;
 /** O tyle głębsza od płycizny jest niecka na środku (bowl w game/pond.ts). */
 const BOWL = 0.38;
 
@@ -142,6 +142,12 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
           }
         }
         color *= 0.55 + 0.9 * macro.r;
+        // Im dalej w głąb, tym mniej piasku: zamiast niego i pod żwirem ciemny grunt.
+        float far = (1.0 - smoothstep(-2.6, 0.8, p.y)) * (1.0 - vWeights.w);
+        if (far > 0.001) {
+          vec3 soil = texture2D(uMud, uv + 0.61).rgb * vec3(0.4, 0.33, 0.25);
+          color = mix(color, soil, far * mix(0.9, 0.55, g));
+        }
         // Miękkie zaciemnienie przy kamieniach i w szczelinach, wypalone w Blenderze.
         vec2 s = vec2((p.x - ${SHADOW.x0.toFixed(1)}) / ${(SHADOW.x1 - SHADOW.x0).toFixed(1)},
                       1.0 - (p.y - ${SHADOW.z0.toFixed(1)}) / ${(SHADOW.z1 - SHADOW.z0).toFixed(1)});

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CAMERA, type Point } from '../game/pond.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
+import { createTrees } from './trees.ts';
 import { LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER, type Still } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { createWaves, WAVE_AREA, type Rock } from './waves.ts';
@@ -70,7 +71,7 @@ const PANORAMA = { u: 1.7, v: 1.7 };
  * nieba: samo niebo z chmurami liczy woda co klatkę, bo chmury płyną.
  */
 function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): THREE.Texture {
-  const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType });
+  const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType, samples: 4 });
   const material = new THREE.ShaderMaterial({
     uniforms: { uNoise: { value: clouds } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -78,39 +79,16 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
       uniform sampler2D uNoise;
       varying vec2 vUv;
       float n(vec2 p) { return textureLod(uNoise, p, 0.0).r; }
-      // Jedna korona: owal o środku w kierunku c, połowie szerokości w i wysokości h; hue to jej barwa (0..1).
-      void tree(inout float crown, inout float tint, inout float side, vec2 at, float ragged, float c, float w, float h, float hue) {
-        vec2 p = vec2((at.x - c + ragged * w * 0.8) / w, max(at.y - h * 0.45, 0.0) / (h * 0.55 + ragged * 0.2));
-        float cover = 1.0 - smoothstep(0.82, 1.02, length(p));
-        // Słońce z prawej: prawa strona korony jaśniejsza.
-        if (cover > 0.3) { tint = hue; side = clamp(0.5 + 0.5 * (at.x - c) / w, 0.0, 1.0); }
-        crown = max(crown, cover);
-      }
       void main() {
         float u = (vUv.x * 2.0 - 1.0) * ${PANORAMA.u.toFixed(1)};
         float v = vUv.y * ${PANORAMA.v.toFixed(1)};
         vec3 color = vec3(0.0);
         float open = 1.0;
-        // Korony: szereg drzew różnej wielkości; dalsze i mniejsze odbijają się krócej. Środek otwarty na niebo.
+        // Niskie zarośla drugiego brzegu; środek otwarty na niebo. Drzewa dokłada createTrees().
         float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.6 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.45
           + (n(vec2(u * 13.0, v * 11.0) + 0.7) - 0.5) * 0.3;
         float crown = (1.0 - smoothstep(0.08, 0.18, v - ragged * 0.3)) * smoothstep(0.1, 0.24, abs(u) + ragged * 0.15);
-        float tint = 0.45, side = 0.5;
-        vec2 at = vec2(u, v);
-        tree(crown, tint, side, at, ragged, -1.30, 0.168, 0.71, 0.35);
-        tree(crown, tint, side, at, ragged, -1.02, 0.049, 0.26, 0.80);
-        tree(crown, tint, side, at, ragged, -0.66, 0.250, 0.90, 0.55);
-        tree(crown, tint, side, at, ragged, -0.34, 0.028, 0.14, 0.40);
-        tree(crown, tint, side, at, ragged, -0.24, 0.063, 0.33, 0.65);
-        tree(crown, tint, side, at, ragged, -0.10, 0.017, 0.08, 0.10);
-        tree(crown, tint, side, at, ragged, 0.12, 0.021, 0.10, 0.75);
-        tree(crown, tint, side, at, ragged, 0.21, 0.035, 0.19, 0.30);
-        tree(crown, tint, side, at, ragged, 0.36, 0.077, 0.39, 0.60);
-        tree(crown, tint, side, at, ragged, 0.51, 0.025, 0.13, 0.95);
-        tree(crown, tint, side, at, ragged, 0.62, 0.042, 0.22, 0.15);
-        tree(crown, tint, side, at, ragged, 0.84, 0.133, 0.61, 0.45);
-        tree(crown, tint, side, at, ragged, 1.09, 0.042, 0.20, 0.85);
-        tree(crown, tint, side, at, ragged, 1.32, 0.147, 0.68, 0.25);
+        float tint = 0.45, side = 0.6;
         float leaf = n(vec2(u * 9.0, v * 6.0)), tone = n(vec2(u * 1.7, v * 1.3) + 0.63);
         // Barwy jak opadłe liście: rdza, miedź i ciepły brąz, gdzieniegdzie bursztyn.
         float shade = tint + (tone - 0.5) * 1.2;
@@ -126,38 +104,6 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
         float cover = crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes);
         color = mix(color, foliage, cover);
         open *= 1.0 - cover;
-        // Pnie i gałęzie: cienkie ciemne kreski.
-        float bend = u + (n(vec2(u * 0.7, v * 0.9)) - 0.5) * 0.07;
-        float trunk = smoothstep(0.66, 0.74, n(vec2(bend * 6.5, v * 0.16))) * (1.0 - smoothstep(0.55, 1.25, v)) * crown;
-        color = mix(color, vec3(0.055, 0.035, 0.02), trunk * 0.65);
-        open *= 1.0 - trunk * 0.65;
-        // Cienkie pnie i gałązki: w koronach i przy bokach, lekko krzywe.
-        float lean = u + (n(vec2(u * 0.9, v * 2.3) + 0.31) - 0.5) * 0.09 + v * 0.05;
-        float twig = smoothstep(0.69, 0.73, n(vec2(lean * 13.0, v * 0.35) + 0.55)) * (1.0 - smoothstep(0.35, 0.8, v)) * max(crown, smoothstep(0.55, 0.8, abs(u)));
-        color = mix(color, vec3(0.07, 0.045, 0.022), twig * 0.75);
-        open *= 1.0 - twig * 0.75;
-        // Wysokie pnie z konarami: pionowe kreski przez korony i niebo, które fale łamią w zygzaki.
-        float wood = 0.0;
-        for (int i = 0; i < 11; i++) {
-          float k = float(i);
-          float h = fract(sin(k * 91.7) * 4375.5), h2 = fract(sin(k * 47.3 + 1.0) * 2517.3);
-          float c = -1.55 + k * 0.31 + (h - 0.5) * 0.2;
-          if (abs(c) < 0.2) continue; // środek zostaje dla nieba
-          float top = 0.3 + 0.85 * h2;
-          float x = u - c - (h2 - 0.5) * 0.12 * v - (n(vec2(v * 1.7, h)) - 0.5) * 0.035;
-          float width = (0.007 + 0.012 * h) * (1.0 - 0.7 * v / top);
-          wood = max(wood, (1.0 - smoothstep(width * 0.6, width * 1.6, abs(x))) * step(v, top));
-          // Konary: skośnie w górę na obie strony.
-          for (int j = 0; j < 3; j++) {
-            float from = top * (0.3 + 0.22 * float(j)) + h * 0.07;
-            float dir = mod(k + float(j), 2.0) * 2.0 - 1.0;
-            float along = x * dir;
-            float bough = abs(v - from - along * (0.9 + h));
-            wood = max(wood, (1.0 - smoothstep(0.004, 0.012, bough)) * step(0.0, along) * step(along, 0.05 + 0.09 * h2));
-          }
-        }
-        color = mix(color, mix(vec3(0.11, 0.065, 0.03), vec3(0.3, 0.21, 0.13), smoothstep(0.45, 0.7, n(vec2(u * 3.0, v * 0.5) + 0.4))), wood * mix(0.6, 0.4, crown * (1.0 - holes)));
-        open *= 1.0 - wood * mix(0.6, 0.4, crown * (1.0 - holes));
         // Drugi brzeg tuż nad horyzontem: ciemny pas ziemi i suchych traw.
         float bank = 1.0 - smoothstep(0.045, 0.075, v - (n(vec2(u * 3.0, 0.5)) - 0.5) * 0.06 - (n(vec2(u * 21.0, 0.2)) - 0.5) * 0.02);
         color = mix(color, mix(vec3(0.045, 0.03, 0.014), vec3(0.2, 0.12, 0.035), smoothstep(0.4, 0.65, n(vec2(u * 11.0, v * 14.0)))), bank);
@@ -168,12 +114,24 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
   const scene = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   quad.frustumCulled = false;
+  const trees = createTrees();
   scene.add(quad);
+  // Drzewa widzi oko nad horyzontem z tym samym zakresem, co panorama: u = x / -z, v = y / -z.
+  const eye = new THREE.PerspectiveCamera();
+  eye.projectionMatrix.makePerspective(-PANORAMA.u, PANORAMA.u, PANORAMA.v, 0, 1, 400);
   renderer.setRenderTarget(target);
   renderer.render(scene, new THREE.Camera());
+  // Bez czyszczenia: drzewa rosną na namalowanym tle.
+  const clear = renderer.autoClear;
+  renderer.autoClear = false;
+  renderer.clearDepth();
+  renderer.render(trees, eye);
+  renderer.autoClear = clear;
   renderer.setRenderTarget(null);
   quad.geometry.dispose();
   material.dispose();
+  trees.geometry.dispose();
+  (trees.material as THREE.Material).dispose();
   return target.texture;
 }
 
