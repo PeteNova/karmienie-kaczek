@@ -380,7 +380,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         color *= 1.0 + clamp(swell * 4.5 + wake.y * 1.6 + wake.x * 0.6, -0.24, 0.32) * edge;
         // Iskry słońca i cienka jasna obwódka wody przy kamieniach i brzegu.
         color += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-view, normal), uSun), 0.0), 600.0) * 2.0;
-        color += dot(mirrored, vec3(0.3, 0.6, 0.1)) * (1.0 - smoothstep(0.0, 0.012, deep)) * smoothstep(0.0, 0.003, deep) * 0.09;
+        color += dot(mirrored, vec3(0.3, 0.6, 0.1)) * (1.0 - smoothstep(0.0, 0.022, deep)) * smoothstep(0.0, 0.003, deep) * mix(0.3, 0.09, smoothstep(3.5, 6.0, away));
 
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>

@@ -12,7 +12,7 @@ import { loadFloating } from './scene/floating.ts';
 import { createBucket } from './scene/bucket.ts';
 import { addDuckLights } from './scene/lights.ts';
 import { createPondWater } from './scene/pond-water.ts';
-import { loadScenery } from './scene/scenery.ts';
+import { DRIFT_SPOTS, loadScenery } from './scene/scenery.ts';
 import { BANK_CIRCLES } from './scene/bank.ts';
 import { loadTreeImage } from './scene/trees.ts';
 import { createStill, LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER } from './scene/still.ts';
@@ -20,6 +20,7 @@ import { castSunShadows } from './scene/sunlight.ts';
 import { loadTerrain } from './scene/terrain.ts';
 import { frameCamera, MAX_TILT, MAX_YAW, MIN_TILT } from './scene/view.ts';
 import { PelletView } from './scene/pellets.ts';
+import { createIntro } from './ui/intro.ts';
 import { setupGuard } from './ui/guard.ts';
 import { setupParentPanel } from './ui/parent-panel.ts';
 import { loadSettings } from './ui/settings.ts';
@@ -200,6 +201,10 @@ async function start(): Promise<void> {
   // Dziób pod wodą: plusk przy przebiciu tafli i kręgi, dopóki w niej pracuje.
   const bills = ducks.map(() => ({ under: false, wait: 0 }));
   const tip = new THREE.Vector3();
+  const intro = createIntro();
+  // Woda stale lekko obmywa to, co stoi blisko: co chwilę drobny krąg tuż przy którymś z obiektów.
+  const washed = [...scenery.solid.filter((o) => o.z > -0.4 && o.r >= 0.09), ...DRIFT_SPOTS];
+  let wash = 0;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     // Pierwsza klatka potrafi mieć czas sprzed utworzenia zegara, czyli ujemny krok.
@@ -270,6 +275,13 @@ async function start(): Promise<void> {
       }
     });
     water.setDucks(flock.ducks);
+    if ((wash -= dt) <= 0 && washed.length) {
+      wash = 0.22;
+      const o = washed[Math.floor(Math.random() * washed.length)]!;
+      const side = Math.random() * Math.PI * 2;
+      // Tylko fala, bez poruszania liści: te mają zostać na swoich miejscach.
+      water.ripple({ x: o.x + Math.cos(side) * (o.r + 0.06), z: o.z + Math.sin(side) * (o.r + 0.06) }, 0.22);
+    }
     // Fale dopiero po ruchu kaczek, żeby ślad powstawał tam, gdzie kaczka jest w tej klatce.
     water.update(time);
     const { waves, wind } = water.surface();
@@ -279,6 +291,7 @@ async function start(): Promise<void> {
     water.reflectDucks();
     water.renderSunken(camera);
     still.render(camera);
+    if (frames >= 10) intro(renderer.domElement);
     // Znacznik dla testu wersji produkcyjnej.
     if (frames === 10) document.documentElement.dataset.ready = '1';
   });

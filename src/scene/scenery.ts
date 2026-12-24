@@ -28,38 +28,92 @@ const CORNER_LEAVES = [
   ['leaf_0', -1.36, 2.45, 0.15, 0.7], ['leaf_3', -1.47, 2.56, 0.13, 2.6], ['leaf_5', -1.24, 2.57, 0.12, 4.4],
   ['leaf_1', -1.4, 2.27, 0.11, 5.5], ['leaf_4', -1.72, 2.25, 0.13, 1.7], ['leaf_6', -1.17, 2.37, 0.1, 3.3],
 ] as const;
-/** Zebrane między trawą a głazem: liście i [pomniejszona gałąź ze sceny, x, z, długość, obrót]. */
+/** Zebrane między trawą a głazem: [pomniejszona gałąź ze sceny, x, z, długość, obrót]. */
 const DRIFT_STICKS = [
-  ['branch3', -1.66, 2.12, 0.34, 0.5], ['branch2', -1.5, 2.2, 0.28, 2.4], ['branch3', -1.84, 2.2, 0.24, 4.1],
-  ['branch2', -1.56, 2.03, 0.22, 5.6], ['log', -1.76, 2.06, 0.2, 1.3], ['branch3', -1.4, 2.12, 0.18, 3.2],
+  ['branch3', -1.83, 2.12, 0.24, 0.5], ['branch2', -1.6, 2.17, 0.2, 2.4], ['log', -1.9, 2.38, 0.17, 1.3], ['branch3', -1.4, 2.14, 0.16, 3.2],
+  ['branch2', -1.95, 2.15, 0.22, 0.2], ['branch3', -1.72, 2.4, 0.19, 1.9], ['log', -1.52, 2.42, 0.15, 4.4],
+  ['branch2', -1.3, 2.4, 0.17, 5.3], ['branch3', -2.05, 2.36, 0.2, 2.8],
+  // Przesmyk między dużą kępą a lewym głazem.
+  ['branch2', -2.12, 1.82, 0.2, 1.1], ['branch3', -2.02, 1.58, 0.17, 3.7], ['log', -2.2, 2.0, 0.14, 5.9], ['branch2', -2.08, 1.38, 0.15, 2.0],
 ] as const;
 const DRIFT_LEAVES = [
-  ['leaf_2', -1.62, 2.18, 0.13, 0.3], ['leaf_7', -1.74, 2.13, 0.11, 3.9], ['leaf_0', -1.48, 2.09, 0.1, 2.0],
-  ['leaf_5', -1.86, 2.08, 0.12, 5.2], ['leaf_3', -1.58, 2.25, 0.11, 1.1], ['leaf_6', -1.7, 2.25, 0.09, 4.6],
-  ['leaf_4', -1.44, 2.18, 0.1, 0.9], ['leaf_1', -1.66, 2.02, 0.1, 2.9],
+  ['leaf_2', -1.7, 2.25, 0.12, 0.3], ['leaf_7', -1.98, 2.2, 0.11, 3.9], ['leaf_0', -1.48, 2.3, 0.1, 2.0],
+  ['leaf_5', -1.86, 2.28, 0.11, 5.2], ['leaf_3', -1.73, 2.03, 0.1, 1.1], ['leaf_6', -1.5, 2.05, 0.09, 4.6],
+  ['leaf_4', -1.3, 2.25, 0.1, 0.9], ['leaf_1', -2.0, 2.04, 0.1, 2.9],
+  ['leaf_0', -1.9, 2.5, 0.12, 4.9], ['leaf_2', -1.34, 2.08, 0.11, 2.2], ['leaf_5', -1.45, 2.52, 0.1, 0.6],
+  ['leaf_7', -1.22, 2.42, 0.11, 1.4], ['leaf_3', -2.12, 2.18, 0.1, 5.8], ['leaf_1', -1.65, 2.52, 0.11, 3.5],
+  ['leaf_6', -1.8, 2.14, 0.09, 0.1], ['leaf_4', -1.56, 2.26, 0.09, 4.0], ['leaf_2', -2.14, 2.44, 0.11, 1.0],
+  ['leaf_0', -1.14, 2.54, 0.1, 5.0], ['leaf_5', -1.96, 1.96, 0.1, 2.5], ['leaf_7', -1.34, 2.56, 0.09, 3.0],
+  ['leaf_0', -2.1, 1.95, 0.12, 0.4], ['leaf_3', -2.02, 1.75, 0.1, 2.3], ['leaf_5', -2.18, 1.68, 0.11, 4.1], ['leaf_1', -2.06, 1.48, 0.1, 5.4],
+  ['leaf_2', -2.24, 1.88, 0.1, 1.6], ['leaf_6', -1.98, 1.9, 0.09, 3.2], ['leaf_4', -2.14, 1.56, 0.1, 0.8], ['leaf_7', -2.0, 1.34, 0.09, 4.8],
+  ['leaf_0', -2.22, 2.12, 0.11, 2.7], ['leaf_3', -2.06, 2.08, 0.1, 5.1], ['leaf_5', -2.16, 1.28, 0.1, 1.9], ['leaf_2', -1.98, 1.66, 0.09, 3.6],
 ] as const;
 
-/** Dodatkowe instancje dla modelu o tej nazwie, ułożone jak wiersze z placement.json. */
-function corner(name: string, source: THREE.Object3D): number[] {
+interface Drifter { model: string; x: number; z: number; size: number; turn: number; r: number; stick: boolean }
+
+/** Skupisko na wodzie, rozsunięte tak, żeby nic na siebie nie nachodziło; głaz i kępa stoją w miejscu. */
+const DRIFT: Drifter[] = (() => {
+  const items: Drifter[] = [
+    ...DRIFT_STICKS.map(([model, x, z, size, turn]) => ({ model, x, z, size, turn, r: size * 0.65, stick: true })),
+    ...[...CORNER_LEAVES, ...DRIFT_LEAVES].map(([model, x, z, size, turn]) => ({ model, x, z, size, turn, r: size * 0.55, stick: false })),
+  ];
+  const fixed = [{ x: LEFT_ROCK.x, z: LEFT_ROCK.z, r: 0.42 }, { x: -1.6, z: 2.41, r: 0.13 }, { x: -2.4, z: 1.62, r: 0.16 }];
+  const push = (item: Drifter, other: { x: number; z: number; r: number }, share: number) => {
+    const dx = item.x - other.x, dz = item.z - other.z;
+    const d = Math.hypot(dx, dz) || 0.001;
+    const overlap = item.r + other.r - d;
+    if (overlap <= 0) return;
+    item.x += (dx / d) * overlap * share;
+    item.z += (dz / d) * overlap * share;
+  };
+  for (let round = 0; round < 80; round++) {
+    for (const item of items) {
+      for (const other of items) if (other !== item) push(item, other, 0.5);
+      for (const other of fixed) push(item, other, 1);
+    }
+  }
+  return items;
+})();
+
+/** Gdzie pływają patyki: tam woda też robi kręgi. */
+export const DRIFT_SPOTS = DRIFT.filter((d) => d.stick).map(({ x, z, r }) => ({ x, z, r }));
+
+/**
+ * Dryf: całe skupisko przesuwa się razem (więc nic w nim na siebie nie najeżdża), a każda rzecz
+ * osobno tylko lekko unosi się i opada.
+ */
+const DRIFTING = /* glsl */ `
+  world.x += 0.035 * sin(uTime * 0.23) + 0.012 * sin(uTime * 0.61);
+  world.z += 0.022 * sin(uTime * 0.17 + 1.3);
+  world.y += 0.004 * sin(uTime * 1.3 + dot(instanceMatrix[3].xz, vec2(17.0, 11.0)));`;
+
+/** Instancje stojące w miejscu (trawa) dla modelu o tej nazwie, jak wiersze z placement.json. */
+function corner(name: string): number[] {
   const rows: number[] = [];
-  const put = (x: number, y: number, z: number, turn: number, size: number, tall: number, color: readonly number[]) =>
-    rows.push(x, y, z, 0, Math.sin(turn / 2), 0, Math.cos(turn / 2), size, tall, size, ...color);
   for (const [model, x, z, size, turn] of CORNER_TUFTS) {
-    if (model === name) put(x, raised(x, z) - 0.025, z, turn, size, size * 0.85, [0.9, 0.74, 0.55]);
+    if (model === name) rows.push(x, raised(x, z) - 0.025, z, 0, Math.sin(turn / 2), 0, Math.cos(turn / 2), size, size * 0.85, size, 0.9, 0.74, 0.55);
   }
-  // Tuż nad taflą: leżą na wodzie i czubkach kamyków.
-  for (const [model, x, z, size, turn] of [...CORNER_LEAVES, ...DRIFT_LEAVES]) {
-    if (model === name) put(x, 0.012, z, turn, size, size, [0.95, 0.86, 0.72]);
-  }
-  // Gałąź zmniejszona do długości patyka; środek modelu trafia w podane miejsce.
+  return rows;
+}
+
+/** Pływające patyki i liście dla modelu o tej nazwie. */
+function drifting(name: string, source: THREE.Object3D): number[] {
+  const rows: number[] = [];
   const box = new THREE.Box3().setFromObject(source);
   const middle = box.getCenter(new THREE.Vector3());
   const span = box.getSize(new THREE.Vector3());
-  for (const [model, x, z, length, turn] of DRIFT_STICKS) {
+  for (const { model, x, z, size, turn, stick } of DRIFT) {
     if (model !== name) continue;
-    const size = (1.6 * length) / Math.max(span.x, span.y, span.z);
-    const off = middle.clone().multiplyScalar(size).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
-    put(x - off.x, 0.04 - off.y, z - off.z, turn, size, size, [0.85, 0.72, 0.6]);
+    const spin = [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)];
+    if (!stick) {
+      // Tuż nad taflą.
+      rows.push(x, 0.012, z, ...spin, size, size, size, 0.95, 0.86, 0.72);
+      continue;
+    }
+    // Gałąź zmniejszona do długości patyka; środek modelu trafia w podane miejsce.
+    const scale = (1.6 * size) / Math.max(span.x, span.y, span.z);
+    const off = middle.clone().multiplyScalar(scale).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+    rows.push(x - off.x, 0.02 - off.y, z - off.z, ...spin, scale, scale, scale, 0.85, 0.72, 0.6);
   }
   return rows;
 }
@@ -232,7 +286,11 @@ function createMaterials(grain: THREE.Texture) {
         gl_FragColor = vec4(grade(color * light + wetGloss(vWorld, bumped, h, sun), vWorld.z), 1.0);${END}
       }`,
   });
-  return { stone, textured, grass, leaf, boulder, time };
+  /** Ten sam wygląd (i te same uniformy, więc zegar chodzi), tylko wierzchołki dryfują. */
+  const drift = (still: THREE.ShaderMaterial) => new THREE.ShaderMaterial({
+    uniforms: still.uniforms, vertexShader: vertex(DRIFTING), fragmentShader: still.fragmentShader, side: still.side,
+  });
+  return { stone, textured, grass, leaf, boulder, drift, time };
 }
 
 /** Kompresja zapisuje wierzchołki w innej skali; shadery liczą plamki i cień przy ziemi w skali modelu. */
@@ -323,8 +381,9 @@ export async function loadScenery(): Promise<Scenery> {
       else if ((row[2]! < FAR_SHORE || sunk(row[0]!, row[2]!) > 0.5) && !/^(branch|log)/.test(source.name)) continue;
       rows.push(...row);
     }
-    rows.push(...corner(source.name, source));
-    if (!rows.length) return;
+    rows.push(...corner(source.name));
+    const floats = drifting(source.name, source);
+    if (!rows.length && !floats.length) return;
     let material = source.name.startsWith('tuft') ? materials.grass : source.name.startsWith('leaf') ? leaf : materials.stone;
     const map = (source.material as THREE.MeshStandardMaterial).map;
     if (map && /^(boulder|grey)/.test(source.name)) {
@@ -346,7 +405,11 @@ export async function loadScenery(): Promise<Scenery> {
         if (y + box.max.y * size > 0 && y + box.min.y * size < 0 && r > 0.08) rocks.push({ x, z, r });
       }
     }
-    add(source, material, rows, material === materials.grass);
+    if (rows.length) add(source, material, rows, material === materials.grass);
+    if (floats.length) {
+      const moving = materials.drift(material);
+      add(source, moving, floats, true);
+    }
     if (/^(boulder|grey|stump)/.test(source.name)) {
       // Kaczki omijają prawdziwy obrys na wodzie: kółko z rozmiaru modelu gubiło nieregularne i pochylone głazy.
       const points = source.geometry.getAttribute('position');

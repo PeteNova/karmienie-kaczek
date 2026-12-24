@@ -9,8 +9,11 @@
 // mocniej rozmytymi kopiami (połowa, ćwierć... rozdzielczości).
 import * as THREE from 'three';
 
-/** Obszar symulacji w płaszczyźnie XZ (metry). Przy krawędziach fale są wygaszane. */
-export const WAVE_AREA = { x: -10, z: -12, width: 20, depth: 15 };
+/**
+ * Obszar symulacji w płaszczyźnie XZ (metry). Przy krawędziach fale są wygaszane, więc bliska krawędź leży
+ * dobrze poza dołem kadru (z = 5): inaczej kręgi urywały się na poziomej linii.
+ */
+export const WAVE_AREA = { x: -10, z: -10, width: 20, depth: 15 };
 /** Bok musi dzielić się przez 2^LEVELS: rozmyte kopie mają dokładnie połowę poprzedniej. */
 const SIZE = { x: 640, y: 480 };
 const CELL = WAVE_AREA.width / SIZE.x;
