@@ -5,6 +5,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { ANIMATIONS, type AnimationName, type ModelConfig } from '../config/models.ts';
 import type { DuckBrain, DuckState } from '../game/duck-brain.ts';
 import { canDive } from '../game/pond.ts';
+import type { Back } from '../game/perch.ts';
+import { backOf } from './back.ts';
 import { NECK } from '../game/duck-brain.ts';
 import { openableBill } from './bill.ts';
 import { underwater } from './underwater.ts';
@@ -102,6 +104,9 @@ export class DuckView {
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = {} as Record<AnimationName, THREE.AnimationAction>;
   private current: THREE.AnimationAction;
+  /** Kształt grzbietu dla płatków; liczony raz. */
+  private readonly back: Back;
+  private readonly headAt = { x: 0, y: 0, z: 0 };
   private state: DuckState = 'swim';
   private idleIn: number;
 
@@ -166,6 +171,8 @@ export class DuckView {
     this.current = this.actions.swim;
     this.current.play();
     this.current.time = Math.random() * 2;
+    this.mixer.update(0);
+    this.back = backOf(this.root, skins);
     this.mixer.addEventListener('finished', () => this.play('swim'));
   }
 
@@ -415,5 +422,20 @@ export class DuckView {
     this.paddle(Math.abs(brain.speed), brain.spin, dt);
     this.maneuver(brain.speed, brain.spin, dt);
     this.graze(brain, dt);
+    this.carry(brain);
+  }
+
+  /** Podaje grze to, czego potrzebują płatki na grzbiecie. */
+  private carry(brain: DuckBrain): void {
+    brain.back = this.back;
+    brain.tilt.pitch = this.pose.rotation.x;
+    brain.tilt.roll = this.pose.rotation.z;
+    brain.gesture = !this.current.isRunning() ? null
+      : this.current === this.actions.shake ? 'shake' : this.current === this.actions.preen ? 'preen' : null;
+    this.root.updateMatrixWorld(true);
+    this.bones.head.bone.getWorldPosition(mouth);
+    this.tip.getWorldPosition(corner);
+    mouth.lerp(corner, 0.3);
+    brain.head = Object.assign(this.headAt, { x: mouth.x, y: mouth.y, z: mouth.z });
   }
 }

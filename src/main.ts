@@ -5,7 +5,7 @@ import { Demo } from './game/demo.ts';
 import { Flock } from './game/flock.ts';
 import { Quality } from './game/quality.ts';
 import { Food } from './game/food.ts';
-import { OBSTACLES, POND, VIEW, type Point } from './game/pond.ts';
+import { CAMERA, OBSTACLES, POND, REACH, VIEW, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
 import { DuckView } from './scene/duck.ts';
 import { loadFloating } from './scene/floating.ts';
@@ -13,6 +13,7 @@ import { createBucket } from './scene/bucket.ts';
 import { addDuckLights } from './scene/lights.ts';
 import { createPondWater } from './scene/pond-water.ts';
 import { loadScenery } from './scene/scenery.ts';
+import { BANK_CIRCLES } from './scene/bank.ts';
 import { createStill, LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER } from './scene/still.ts';
 import { castSunShadows } from './scene/sunlight.ts';
 import { loadTerrain } from './scene/terrain.ts';
@@ -33,7 +34,7 @@ async function start(): Promise<void> {
   const [terrain, scenery, male, female] = await Promise.all([
     loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.female),
   ]);
-  OBSTACLES.solid = scenery.solid;
+  OBSTACLES.solid = [...scenery.solid, ...BANK_CIRCLES];
   OBSTACLES.twigs = scenery.twigs;
   const scene = new THREE.Scene();
   scene.add(terrain, scenery.root);
@@ -90,6 +91,9 @@ async function start(): Promise<void> {
     VIEW.yaw = yaw;
     VIEW.pitch = -camera.rotation.x;
     VIEW.tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+    // Karmić można aż po dolną krawędź kadru: tu trafia w wodę promień tuż nad nią.
+    const low = VIEW.pitch + Math.atan(0.97 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    REACH.near = THREE.MathUtils.clamp(CAMERA.z - CAMERA.y / Math.tan(low), 1.8, 2.5);
   };
   const view = (shore = true) => {
     framed();
@@ -229,7 +233,7 @@ async function start(): Promise<void> {
     }
     if (showing > 0 && (showing -= dt) <= 0) bucket.lift();
     bucket.update(dt, food);
-    food.update(dt, splash);
+    food.update(dt, splash, flock.ducks);
     flock.update(dt, food, panel.open() ? null : bucket.held());
     flock.ducks.forEach((brain, i) => {
       if (brain.state !== previous[i]) {

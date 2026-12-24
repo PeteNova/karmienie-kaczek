@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { bowl } from '../game/pond.ts';
+import { bank, raised, ROCK_SHADOW_GLSL } from './bank.ts';
 import { GRADE_GLSL } from './grade.ts';
 import { createCloudTexture } from './sky.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
@@ -63,17 +64,26 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
   const weights = mesh.geometry.getAttribute('weights');
   const values = new Float32Array(packed.count * 3);
   const dry = new Float32Array(packed.count * 4);
+  const shallows = new Float32Array(packed.count);
   const v = new THREE.Vector3();
   for (let i = 0; i < packed.count; i++) {
     v.fromBufferAttribute(packed, i).applyMatrix4(mesh.matrixWorld);
     // Na zatopionym brzegu nie ma już lądu.
     const land = 1 - sunk(v.x, v.z);
     dry.set([weights.getX(i), weights.getY(i), weights.getZ(i), weights.getW(i) * land], i * 4);
-    v.y = deepen(v.x, v.y, v.z);
+    const shallow = bank(v.x, v.z);
+    v.y = Math.max(deepen(v.x, v.y, v.z), raised(v.x, v.z));
+    const up = THREE.MathUtils.smoothstep(shallow, -0.3, -0.08);
+    shallows[i] = up;
+    // Na płyciźnie leży żwir, nie muł.
+    dry[i * 4 + 1] = dry[i * 4 + 1]! * (1 - up);
+    dry[i * 4 + 2] = Math.max(dry[i * 4 + 2]!, up);
+    dry[i * 4 + 3] = dry[i * 4 + 3]! * (1 - up);
     v.toArray(values, i * 3);
   }
   mesh.geometry.setAttribute('position', new THREE.BufferAttribute(values, 3));
   mesh.geometry.setAttribute('weights', new THREE.BufferAttribute(dry, 4));
+  mesh.geometry.setAttribute('shallow', new THREE.BufferAttribute(shallows, 1));
   mesh.removeFromParent();
   mesh.position.set(0, 0, 0);
   mesh.quaternion.identity();
@@ -83,22 +93,27 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
     uniforms: { uMud: { value: tiles[0] }, uSand: { value: tiles[1] }, uGravel: { value: tiles[2] }, uShadow: { value: shadow }, uNoise: { value: createCloudTexture(256) }, ...sunUniforms, ...waterUniforms },
     vertexShader: /* glsl */ `
       attribute vec4 weights; // światło, muł, żwir, ląd
+      attribute float shallow; // płycizna pod kępą
+      varying float vShallow;
       varying vec4 vWeights;
       varying vec3 vWorld;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
         vWeights = weights;
+        vShallow = shallow;
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     // Kolejność i liczba próbek są ważne: podłoże zajmuje cały ekran, a karta jest słaba.
     fragmentShader: /* glsl */ `
       uniform sampler2D uMud, uSand, uGravel, uShadow, uNoise;
       varying vec4 vWeights;
+      varying float vShallow;
       varying vec3 vWorld;
       ${GRADE_GLSL}
       ${SUN_GLSL}
       ${WET_GLSL}
+      ${ROCK_SHADOW_GLSL}
       void main() {
         vec2 p = vWorld.xz;
         vec2 uv = p / ${TILE.toFixed(1)};
@@ -132,8 +147,14 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
                       1.0 - (p.y - ${SHADOW.z0.toFixed(1)}) / ${(SHADOW.z1 - SHADOW.z0).toFixed(1)});
         vec2 edge = smoothstep(0.0, 0.06, s) * smoothstep(0.0, 0.06, 1.0 - s);
         float open = mix(0.8, max(texture2D(uShadow, s).r, 0.2), edge.x * edge.y);
+        // Płycizna leży tuż pod taflą: słońce sięga tu dna mimo cieni liczonych dla głębi i kępy.
+        open = mix(open, max(open, 0.85), vShallow);
+        float sun = mix(vWeights.x, max(vWeights.x, 0.9), vShallow) * max(sunlit(vWorld + vec3(0.0, 0.012, 0.0)), 0.5 * vShallow);
+        float rock = rockShadow(p);
+        open *= 1.0 - 0.35 * rock;
+        sun *= 1.0 - 0.75 * rock;
         // Kafle mają słońce w sobie; tu odejmuje się je tam, gdzie pada cień.
-        vec3 daylit = vec3(0.34, 0.35, 0.37) * open + vec3(0.98, 0.89, 0.75) * vWeights.x * sunlit(vWorld + vec3(0.0, 0.012, 0.0)) * mix(0.6, 1.0, open);
+        vec3 daylit = vec3(0.34, 0.35, 0.37) * open + vec3(0.98, 0.89, 0.75) * sun * mix(0.6, 1.0, open);
         gl_FragColor = vec4(grade(wetColor(color, aboveWater(vWorld)) * daylit, p.y), 1.0);
         #include <colorspace_fragment>
       }`,

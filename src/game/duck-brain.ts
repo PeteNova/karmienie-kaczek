@@ -1,6 +1,7 @@
 // Zachowanie kaczki: pływanie (czasem zaciekawienie wiaderkiem) -> zauważenie -> podpłynięcie -> jedzenie -> radość.
 // Jedną kępkę dziobie; rozsypane płatki zbiera z powierzchni, płynąc powoli z dziobem na wodzie.
 import type { Food, Grain } from './food.ts';
+import type { Back, Carrier, Spot } from './perch.ts';
 import { POND, swimmable, type Point } from './pond.ts';
 import { Route } from './route.ts';
 
@@ -43,7 +44,11 @@ const BRAKING = 1.6; // m/s²
 const MAX_TURN = 2.4; // rad/s
 const TURN_EASE = 7; // 1/s
 
-export class DuckBrain {
+export class DuckBrain implements Carrier {
+  back: Back | null = null;
+  readonly tilt = { pitch: 0, roll: 0 };
+  gesture: 'shake' | 'preen' | null = null;
+  head: Spot | null = null;
   state: DuckState = 'swim';
   stateTime = 0;
   position: Point;
@@ -96,10 +101,11 @@ export class DuckBrain {
   }
 
   private nearest(food: Food): Grain | null {
-    if (this.claim?.alive) return this.claim;
+    if (this.claim?.alive && food.open(this.claim, this)) return this.claim;
     let best: Grain | null = null;
     let bestDistance = Infinity;
     for (const p of food.pellets) {
+      if (!food.open(p, this)) continue;
       const d = Math.hypot(p.target.x - this.position.x, p.target.z - this.position.z);
       if (d < bestDistance) [best, bestDistance] = [p, d];
     }
@@ -113,7 +119,7 @@ export class DuckBrain {
 
     if (this.state === 'swim' && this.interest) this.set('curious');
     else if (this.state === 'curious' && !this.interest) this.set('swim');
-    if ((this.state === 'swim' || this.state === 'curious') && food.pellets.length > 0) this.set('notice');
+    if ((this.state === 'swim' || this.state === 'curious') && food.hasFor(this)) this.set('notice');
 
     switch (this.state) {
       case 'swim': {
@@ -160,6 +166,12 @@ export class DuckBrain {
         if (!this.food) { this.set('swim'); break; }
         const t = this.food.target;
         const distance = Math.hypot(t.x - this.position.x, t.z - this.position.z);
+        // Płatek na grzbiecie sąsiadki: tylko się obraca i sięga.
+        if (this.food.perch) {
+          this.cruise = 0;
+          if (this.turnTowards(t, 5) && !this.watching) this.set('eat');
+          break;
+        }
         const reach = this.watching ? WATCH_DISTANCE : BILL_REACH;
         const way = distance <= reach ? t : this.route.towards(this.position, t, reach * 0.8);
         // Bliżej się nie da (karma za przeszkodą): stoi i patrzy.
@@ -192,14 +204,14 @@ export class DuckBrain {
           let bite = 0;
           for (let i = food.pellets.length - 1; i >= 0 && bite < BITE; i--) {
             const p = food.pellets[i]!;
-            if (!p.landed || Math.hypot(p.target.x - x, p.target.z - z) >= 0.22) continue;
+            if (!(p.landed || (p.perch && p.perch.on !== this)) || Math.hypot(p.target.x - x, p.target.z - z) >= 0.22) continue;
             food.remove(p);
             bite++;
           }
           this.eaten += bite;
           this.food = null;
         }
-        if (this.stateTime >= EAT_TIME) this.set(food.pellets.length ? 'notice' : 'happy');
+        if (this.stateTime >= EAT_TIME) this.set(food.hasFor(this) ? 'notice' : 'happy');
         break;
       }
       case 'skim': {
@@ -208,7 +220,7 @@ export class DuckBrain {
       }
       case 'happy': {
         this.cruise = 0;
-        if (food.pellets.length) this.set('notice');
+        if (food.hasFor(this)) this.set('notice');
         else if (this.stateTime >= HAPPY_TIME) this.set('swim');
         break;
       }
@@ -262,7 +274,7 @@ export class DuckBrain {
     if (!morsel) this.choose = Math.min(this.choose, 0);
     if (this.hungry > SKIM_GIVE_UP || (!morsel && this.hungry > 0.6)) {
       this.cruise = 0;
-      this.set(food.pellets.length ? 'notice' : 'happy');
+      this.set(food.hasFor(this) ? 'notice' : 'happy');
       return;
     }
 

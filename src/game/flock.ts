@@ -52,7 +52,7 @@ export class Flock {
 
   private assign(food: Food): void {
     for (const duck of this.ducks) {
-      if (duck.claim && !duck.claim.alive) duck.claim = null;
+      if (duck.claim && (!duck.claim.alive || !food.open(duck.claim, duck))) duck.claim = null;
     }
     // Zachłannie od najkrótszej drogi: najbliższa wolna kaczka dostaje ziarno. Bez tworzenia tablic,
     // bo ziaren bywa kilkaset.
@@ -63,6 +63,7 @@ export class Flock {
       for (const duck of this.ducks) {
         if (duck.claim) continue;
         for (const grain of food.pellets) {
+          if (!food.open(grain, duck)) continue;
           const d = distance(duck.position, grain.target);
           if (d >= shortest || this.taken(grain)) continue;
           [hungry, best, shortest] = [duck, grain, d];

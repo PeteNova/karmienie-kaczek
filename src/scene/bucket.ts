@@ -295,7 +295,7 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
     update(dt, food) {
       if (dt <= 0) return;
       clock += dt;
-      idle = press > 0 || cup.tilt > 0.02 ? 0 : idle + dt;
+      idle = press > 0 || cup.tilt > cup.rest + 0.02 ? 0 : idle + dt;
       // Prędkość ręki po wodzie, lekko wygładzona (zdarzenia myszy nie trafiają w klatki).
       const k = Math.min(1, dt * 18);
       hand.x += ((goal.x - last.x) / dt - hand.x) * k;

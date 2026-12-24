@@ -9,6 +9,7 @@ import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { CAPACITY, Cup, holds, MAX_FLOW, MIN_POUR, spillAngle, TAP, TILT_MAX } from '../src/game/cup.ts';
 import { Food, MAX_GRAINS, MAX_SPLASHES } from '../src/game/food.ts';
 import { LAYER, restOn, spread } from '../src/game/spread.ts';
+import { Back } from '../src/game/perch.ts';
 import { aim, BODY, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW, type Point } from '../src/game/pond.ts';
 
 /** Jedno ziarno puszczone z góry prosto na wskazane miejsce. */
@@ -493,4 +494,99 @@ test('kliknięcie wyrzuca parę ziaren, a przytrzymanie sypie szybko', () => {
   let time = 0;
   while (!held.update(1 / 60, 1, still) && time < 2) time += 1 / 60;
   assert.ok(time < 0.35, `pierwsze ziarna po ${time} s`);
+});
+
+/** Grzbiet jak kopuła: płaski na środku, coraz bardziej stromy ku bokom. */
+const dome = () => {
+  const cell = 0.03, cols = 21, rows = 37;
+  const heights = new Float32Array(cols * rows).fill(-Infinity);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const r = Math.hypot((i * cell - 0.3) / 0.22, (j * cell - 0.54) / 0.4);
+    if (r < 1) heights[j * cols + i] = 0.04 + 0.1 * Math.sqrt(1 - r * r);
+  }
+  return new Back(-0.3, -0.54, cell, cols, rows, heights);
+};
+
+const dropFlake = (food: Food, x: number, z: number) => food.spawn({ x, y: 0.5, z }, { x: 0, y: 0, z: 0 });
+
+const sitting = () => {
+  const duck = new DuckBrain({ x: 0, z: -0.7 }, () => 0.5);
+  duck.heading = 0;
+  duck.back = dome();
+  return duck;
+};
+
+const fall = (food: Food, ducks: DuckBrain[], seconds: number) => {
+  for (let i = 0; i < seconds * 60; i++) food.update(1 / 60, () => {}, ducks);
+};
+
+test('płatek z wierzchu grzbietu leży, a ze stromego boku zsuwa się do wody', () => {
+  const duck = sitting();
+  const food = new Food(() => 0.5);
+  const top = dropFlake(food, 0, -0.7);
+  const side = dropFlake(food, 0.2, -0.7);
+  fall(food, [duck], 3);
+  assert.ok(top.perch && !top.landed && top.from.y > 0.1, `wierzch: ${top.from.y}`);
+  assert.ok(!side.perch && side.landed, 'bok');
+  fall(food, [duck], 45);
+  assert.ok(top.alive, 'na kaczce płatek nie tonie');
+  assert.ok(!side.alive, 'na wodzie tonie jak zwykle');
+});
+
+test('otrzepanie i nurkowanie strącają płatki do wody', () => {
+  for (const shaken of [
+    (duck: DuckBrain) => { duck.gesture = 'shake'; },
+    (duck: DuckBrain) => { duck.tipping = 1; },
+  ]) {
+    const duck = sitting();
+    const food = new Food(() => 0.01);
+    const flake = dropFlake(food, 0.02, -0.66);
+    fall(food, [duck], 1);
+    assert.ok(flake.perch, 'leży');
+    shaken(duck);
+    fall(food, [duck], 1);
+    assert.ok(!flake.perch && flake.alive, String(shaken));
+  }
+});
+
+test('płatek z grzbietu znika zjedzony: wydłubany przy czyszczeniu piór albo przez inną kaczkę', () => {
+  const own = sitting();
+  const food = new Food(() => 0.01);
+  dropFlake(food, 0, -0.7);
+  fall(food, [own], 1);
+  assert.ok(!food.hasFor(own), 'do własnego grzbietu kaczka nie płynie');
+  own.gesture = 'preen';
+  fall(food, [own], 2);
+  assert.equal(food.pellets.length, 0);
+  assert.equal(own.eaten, 1);
+
+  const carrier = sitting();
+  const other = new DuckBrain({ x: 0, z: 0.05 }, () => 0.5);
+  other.heading = Math.PI;
+  dropFlake(food, 0, -0.7);
+  for (let i = 0; i < 60 * 8; i++) {
+    food.update(1 / 60, () => {}, [carrier, other]);
+    other.update(1 / 60, food);
+  }
+  assert.equal(food.pellets.length, 0);
+  assert.equal(other.eaten, 1);
+
+  // Po płatek z dalekiego grzbietu nikt nie płynie.
+  const away = new DuckBrain({ x: 0, z: 1.2 }, () => 0.5);
+  dropFlake(food, 0, -0.7);
+  assert.ok(food.hasFor(away), 'w locie jeszcze go widzi');
+  for (let i = 0; i < 60; i++) food.update(1 / 60, () => {}, [carrier]);
+  assert.ok(!food.hasFor(away), 'na grzbiecie poza zasięgiem już nie');
+});
+
+test('im mniej w kubku, tym mocniej stoi przechylony, a nic się z niego nie sypie', () => {
+  let before = -1;
+  for (const count of [CAPACITY, 360, 240, 120, 20]) {
+    const cup = new Cup();
+    cup.count = count;
+    for (let i = 0; i < 180; i++) assert.equal(cup.update(1 / 60, 0, { x: Math.sin(i / 3), z: 0 }), 0, `sypie przy ${count}`);
+    assert.ok(cup.tilt > before, `${count}: ${cup.tilt}`);
+    before = cup.tilt;
+  }
+  assert.ok(before > 1, `prawie pusty: ${before}`);
 });

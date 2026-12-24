@@ -19,6 +19,8 @@ export const TAP = 8;
 const TAP_TILT = 1.05; // tak daleko kubek się wtedy kładzie, żeby było widać, skąd lecą
 const TAP_SPEED = 3.5; // rad/s
 const TAP_HOLD = 0.3; // s: tyle zostaje przechylony, póki płatki widać przy krawędzi
+/** Puszczony kubek stoi tym bardziej przechylony, im mniej w nim karmy (rad przy resztce). */
+const REST_TILT = 1.3;
 /** Przy mniejszym przechyle nic nie wypada: płatki przeleciałyby przez kubek i wyszły dnem. */
 export const MIN_POUR = 0.55;
 export const MAX_FLOW = 1040; // ziaren/s: cały kubek w ok. 0,5 s
@@ -84,6 +86,16 @@ export class Cup {
   private hold = 0; // ile jeszcze zostaje przechylony
 
   /**
+   * Przechył puszczonego kubka: pełny stoi prosto, z każdą porcją kładzie się mocniej, ale tak, że nic się
+   * nie wysypie, także przy potrząsaniu. Pusty (i właśnie napełniany) się prostuje.
+   */
+  get rest(): number {
+    if (this.count === 0 || this.filling) return 0;
+    const safe = spillAngle(this.count) + REPOSE - SHAKE_LIFT - 0.05;
+    return Math.max(0, Math.min(safe, REST_TILT * (1 - this.count / CAPACITY) - 0.1));
+  }
+
+  /**
    * `press`: 0 = puszczony, 1 = przytrzymany (rysik mocniej przyciśnięty daje więcej). `hand` to
    * prędkość kubka po wodzie (m/s). Zwraca, ile ziaren wypadło w tym kroku: dokładnie tyle ubyło.
    */
@@ -103,8 +115,9 @@ export class Cup {
     if (press > 0) this.tilt = Math.min(TILT_MAX, this.tilt + Math.max(speed * press, this.tapping ? TAP_SPEED : 0) * dt);
     else if (this.tapping) this.tilt = Math.min(tapAt, this.tilt + TAP_SPEED * dt);
     else if (this.hold > 0) this.hold -= dt;
-    else this.tilt = Math.max(0, this.tilt - (this.quiet ? 3 : Math.max(1.2, this.tilt * 6)) * dt);
-    if (this.tilt === 0) this.quiet = false;
+    else if (this.tilt > this.rest) this.tilt = Math.max(this.rest, this.tilt - (this.quiet ? 3 : Math.max(1.2, this.tilt * 6)) * dt);
+    else this.tilt = Math.min(this.rest, this.tilt + 1.5 * dt);
+    if (!this.tapping && this.hold <= 0 && this.tilt <= this.rest) this.quiet = false;
     this.move(dt, hand);
     this.refill(dt, press);
 

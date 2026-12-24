@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GRADE_GLSL } from './grade.ts';
+import { LEFT_ROCK, raised, ROCK_SHADOW_GLSL } from './bank.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
 import { deepen, sunk } from './terrain.ts';
@@ -63,6 +64,7 @@ function createMaterials(grain: THREE.Texture) {
     uniforms: uniforms(grain),
     vertexShader: vertex(),
     fragmentShader: `${FRAGMENT_HEAD}
+      ${ROCK_SHADOW_GLSL}
       void main() {
         vec3 n = normalize(vNormalW);
         // Każdy kamień ma własny wycinek szumu i własny rodzaj rysunku.
@@ -89,7 +91,9 @@ function createMaterials(grain: THREE.Texture) {
         float open = smoothstep(-0.075, 0.1, vLocal.y);
         float sun = sunlit(vWorld + normalize(vNormalW) * 0.012);
         float h = aboveWater(vWorld);
-        vec3 light = daylight(n, sun, mix(0.35, 1.0, open));
+        // Kamyki pod wodą w cieniu lewego głazu ciemnieją razem z dnem.
+        float rock = h < 0.0 ? rockShadow(vWorld.xz) : 0.0;
+        vec3 light = daylight(n, sun * (1.0 - 0.75 * rock), mix(0.35, 1.0, open) * (1.0 - 0.35 * rock));
         gl_FragColor = vec4(grade(wetColor(color, h) * light + wetGloss(vWorld, n, h, sun), vWorld.z), 1.0);${END}
       }`,
   });
@@ -170,6 +174,11 @@ function createMaterials(grain: THREE.Texture) {
           * (1.0 - smoothstep(0.62, 0.86, n.y)); // wierzch zostaje goły
         float fuzz = texture2D(uDetail, p.xz * 3.1 + p.y * 2.3).g;
         float velvet = away * smoothstep(0.035, 0.09, h + (fuzz - 0.2) * 0.08);
+        // Lewy głaz pokazuje kamerze słoneczny bok: mech zachodzi od strony cienia także na jego widoczną lewą część.
+        float shade = (1.0 - smoothstep(0.45, 0.62, distance(vWorld.xz, vec2(${LEFT_ROCK.x}, ${LEFT_ROCK.z}))))
+          * (1.0 - smoothstep(-1.78, -1.42, vWorld.x + (patchy - 0.22) * 0.35 + (fuzz - 0.2) * 0.25))
+          * (1.0 - smoothstep(0.86, 0.995, n.y));
+        velvet = max(velvet, shade * smoothstep(0.004, 0.04, h + (fuzz - 0.2) * 0.08));
         color = mix(color, vec3(0.15, 0.21, 0.045) * (0.55 + fuzz * 2.2), velvet * 0.8);
         vec3 light = daylight(normalize(mix(bumped, n, velvet)), sun, mix(0.7, 1.0, smoothstep(0.0, 0.2, vLocal.y)));
         // Meszek jaśnieje na obrzeżach, jak zamsz.
@@ -260,7 +269,11 @@ export async function loadScenery(): Promise<Scenery> {
     const rows: number[] = [];
     for (let i = 0; i < placed.length; i += STRIDE) {
       const row = placed.slice(i, i + STRIDE);
-      if (onBed) row[1] = deepen(row[0]!, row[1]!, row[2]!);
+      // Na podniesionym dnie trawa i kamyki stoją na jego wierzchu; żaden kamyk nie wystaje nad wodę.
+      const shallow = raised(row[0]!, row[2]!);
+      if (source.name.startsWith('tuft')) row[1] = Math.max(row[1]!, shallow - 0.025);
+      // Kamyk siada na podniesionym dnie do połowy zagrzebany; duży głębiej, żeby nie przebił tafli.
+      if (onBed) row[1] = Math.max(deepen(row[0]!, row[1]!, row[2]!), Math.min(shallow, -0.015 - 0.2 * row[8]!));
       else if ((row[2]! < FAR_SHORE || sunk(row[0]!, row[2]!) > 0.5) && !/^(branch|log)/.test(source.name)) continue;
       rows.push(...row);
     }

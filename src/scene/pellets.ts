@@ -37,8 +37,8 @@ export function flakeMaterial(): THREE.MeshStandardMaterial {
 
 const PARS = /* glsl */ `
   attribute vec4 aStart; // skąd (xyz), kiedy
-  attribute vec4 aFall;  // prędkość (xyz), czas lotu (ujemny = brak płatka)
-  attribute vec4 aLand;  // odpłynięcie (xz), rozmiar, los
+  attribute vec4 aFall;  // prędkość (xyz), czas lotu (ujemny = brak płatka, ogromny = leży na kaczce)
+  attribute vec4 aLand;  // odpłynięcie (xz; na kaczce nachylenie pod płatkiem), rozmiar, los
   uniform float uTime;
   uniform sampler2D uWaves;
 `;
@@ -66,13 +66,20 @@ export class PelletView {
         .replace('#include <beginnormal_vertex>', /* glsl */ `
           #include <beginnormal_vertex>
           float age = uTime - aStart.w;
-          float flown = clamp(age, 0.0, aFall.w);
+          bool perched = aFall.w > 1e5;
+          float flown = perched ? 0.0 : clamp(age, 0.0, aFall.w);
           float wet = age - aFall.w; // ujemne w locie
           // W locie płatek koziołkuje, na wodzie leży prawie płasko.
           float yaw = aLand.w * 6.283 + flown * 7.0;
-          float tip = wet < 0.0 ? aLand.w * 9.0 + flown * 14.0 : 0.12 * sin(aLand.w * 40.0);
+          float tip = wet < 0.0 && !perched ? aLand.w * 9.0 + flown * 14.0 : 0.12 * sin(aLand.w * 40.0);
           mat3 turn = mat3(cos(yaw), 0.0, -sin(yaw), 0.0, 1.0, 0.0, sin(yaw), 0.0, cos(yaw))
             * mat3(1.0, 0.0, 0.0, 0.0, cos(tip), sin(tip), 0.0, -sin(tip), cos(tip));
+          // Na kaczce płatek kładzie się płasko na piórach: jego „góra” to prostopadła do stoku pod nim.
+          if (perched) {
+            vec3 up = normalize(vec3(-aLand.x, 1.0, -aLand.y));
+            vec3 along = normalize(vec3(1.0, aLand.x, 0.0));
+            turn = mat3(along, up, cross(along, up)) * turn;
+          }
           objectNormal = turn * objectNormal;
         `)
         .replace('#include <begin_vertex>', /* glsl */ `
@@ -121,9 +128,11 @@ export class PelletView {
       }
       const far = Math.min(2.6, Math.max(1, Math.hypot(p.target.x - eyeX, p.target.z - eyeZ) / 4.5));
       const seed = (p.slot * 0.618) % 1;
+      const lie = p.perch?.lean;
       this.start.setXYZW(p.slot, p.from.x, p.from.y, p.from.z, p.born);
-      this.fall.setXYZW(p.slot, p.velocity.x, p.velocity.y, p.velocity.z, p.flight);
-      this.land.setXYZW(p.slot, p.splay.x, p.splay.z, FLAKE_SIZE * far * (0.8 + 0.35 * ((p.slot * 7) % 5) / 4), seed);
+      if (lie) this.fall.setXYZW(p.slot, 0, 0, 0, 1e6);
+      else this.fall.setXYZW(p.slot, p.velocity.x, p.velocity.y, p.velocity.z, p.flight);
+      this.land.setXYZW(p.slot, lie ? lie.x : p.splay.x, lie ? lie.z : p.splay.z, FLAKE_SIZE * far * (0.8 + 0.35 * ((p.slot * 7) % 5) / 4), seed);
     }
     this.mesh.count = used;
     this.start.needsUpdate = this.fall.needsUpdate = this.land.needsUpdate = true;
