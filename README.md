@@ -49,6 +49,9 @@ Zakres to 25 stopni w każdą stronę.
 
 ## Dla rodzica
 
+Pełny ekran włącza się po pierwszym kliknięciu, a Esc z niego wychodzi (pełny ekran włączony
+klawiszem F11 wyłącza się tylko przez F11).
+
 Ustawienia (głośność, liczba kaczek, odgłosy, pokaz, pełny ekran, autorzy): przytrzymaj
 prawy górny róg ekranu przez 3 s. Przeglądarka nie zablokuje skrótów systemowych
 (klawisz Windows, Alt+Tab): na komputerze użyj trybu kiosku, np. `chrome --kiosk <adres>`,

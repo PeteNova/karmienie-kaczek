@@ -16,14 +16,16 @@ export function setupGuard(settings: Settings, onActivity: () => void): void {
   });
 
   let wakeLock: { released: boolean } | null = null;
-  const activity = () => {
+  const activity = (e: Event) => {
     onActivity();
+    // Esc wychodzi z pełnego ekranu od razu; wraca do niego dopiero następne kliknięcie albo klawisz.
+    if (e instanceof KeyboardEvent && e.key === 'Escape') {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      return;
+    }
     // Pełnego ekranu przeglądarka udziela tylko w obsłudze działania użytkownika.
     if (settings.fullscreen && !document.fullscreenElement && navigator.userActivation?.isActive) {
-      document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
-        // Gdzie się da, Esc trzeba przytrzymać, żeby wyjść.
-        .then(() => (navigator as { keyboard?: { lock?: (keys: string[]) => Promise<void> } }).keyboard?.lock?.(['Escape']))
-        .catch(() => {});
+      document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
     }
     if (!wakeLock || wakeLock.released) {
       navigator.wakeLock?.request('screen').then((lock) => { wakeLock = lock; }).catch(() => {});
