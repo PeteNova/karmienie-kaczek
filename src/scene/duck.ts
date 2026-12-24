@@ -12,7 +12,7 @@ export interface DuckLook {
   tint: [number, number, number];
   /** Nasycenie barw: 1 = jak w teksturze. */
   vivid?: number;
-  /** Połysk piór w słońcu i opalizacja zielonej głowy (kaczor). */
+  /** Połysk piór w słońcu i mocniejszy kontrast (kaczor). */
   gloss?: boolean;
 }
 
@@ -36,16 +36,9 @@ export class DuckView {
         const gloss = look.gloss ? 1 : 0;
         if (look.gloss) (o.material as THREE.MeshStandardMaterial).roughness *= 0.55;
         (o.material as THREE.Material).onBeforeCompile = (shader) => {
-          if (gloss) {
-            shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-              float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-              // Pióra świecą na krawędziach sylwetki, a zielona głowa mieni się szmaragdowo.
-              totalEmissiveRadiance += diffuseColor.rgb * (0.12 + 0.7 * pow(1.0 - facing, 2.0));
-              float green = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 9.0, 0.0, 1.0);
-              totalEmissiveRadiance += green * mix(vec3(0.0, 0.03, 0.09), vec3(0.01, 0.26, 0.09), facing * facing);`);
-          }
           shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-            diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, ${vivid}), 0.0);`);
+            diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, ${vivid}), 0.0);
+            ${gloss ? 'diffuseColor.rgb = 0.16 * pow(diffuseColor.rgb / 0.16, vec3(1.35));' : ''}`);
         };
         (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}-${gloss}`;
       }
