@@ -6,6 +6,7 @@ import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { Food, MAX_PELLETS } from '../src/game/food.ts';
+import { spread } from '../src/game/spread.ts';
 import { aim, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW } from '../src/game/pond.ts';
 
 test('rzut poza widok ląduje na widocznej wodzie, a daleki rzut zostaje daleko', () => {
@@ -235,4 +236,15 @@ test('wiaderko ciekawi tylko część stada: najśmielsza płynie pierwsza, resz
 test('pionowe nurkowanie tylko w głębszej wodzie', () => {
   assert.ok(canDive({ x: 0, z: -1.3 }) && canDive({ x: 2, z: -6 }));
   for (const p of [{ x: 0, z: 0.8 }, { x: 2.6, z: -0.7 }, { x: -2.5, z: -1.5 }]) assert.ok(!canDive(p), JSON.stringify(p));
+});
+
+test('pływające liście rozsuwają się, zamiast się przenikać', () => {
+  const places = new Float32Array(30 * 4);
+  for (let i = 0; i < 30; i++) places.set([(i % 5) * 0.02, Math.floor(i / 5) * 0.02], i * 4);
+  const radius = new Array(30).fill(0.08);
+  const all = radius.map((_, i) => i);
+  for (let pass = 0; pass < 300 && spread(places, radius, all); pass++);
+  for (const i of all) for (const j of all) {
+    if (i < j) assert.ok(Math.hypot(places[i * 4]! - places[j * 4]!, places[i * 4 + 1]! - places[j * 4 + 1]!) > 0.15);
+  }
 });

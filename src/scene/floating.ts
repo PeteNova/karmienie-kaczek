@@ -2,6 +2,7 @@
 // spadający, który zostawia krąg, chwilę pływa i tonie.
 import * as THREE from 'three';
 import type { Point } from '../game/pond.ts';
+import { spread } from '../game/spread.ts';
 import { GRADE_GLSL } from './grade.ts';
 import { seeded } from './random.ts';
 import { LIVE_LAYER } from './still.ts';
@@ -108,6 +109,12 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     }
   }
 
+  // Zderzenia: liść to koło trochę mniejsze niż jego kwadratowy wycinek.
+  const radius = new Float32Array(count);
+  const resting = Array.from({ length: total }, (_, i) => i);
+  for (const i of resting) radius[i] = looks[i * 3]! * 0.44;
+  for (let pass = 0; pass < 80 && spread(places, radius, resting); pass++);
+
   const geometry = leafGeometry();
   const aPlace = new THREE.InstancedBufferAttribute(places, 4).setUsage(THREE.DynamicDrawUsage);
   const aLook = new THREE.InstancedBufferAttribute(looks, 3).setUsage(THREE.DynamicDrawUsage);
@@ -135,7 +142,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
         p.xz = spin * p.xz;
         p.yz = pitch * p.yz;
         p.yx = roll * p.yx;
-        p.xz += aPlace.xy + 0.025 * vec2(sin(uTime * 0.33 + aPlace.w), cos(uTime * 0.27 + aPlace.w * 1.7));
+        p.xz += aPlace.xy + 0.025 * vec2(sin(uTime * 0.33 + aPlace.y * 0.7), cos(uTime * 0.27 + aPlace.x * 0.9));
         p.y += aAir.x + 0.01 + 0.002 * sin(uTime * 1.3 + aPlace.w * 3.0);
         vec3 nl = normal;
         nl.xz = spin * nl.xz;
@@ -186,6 +193,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     };
     const tile = Math.floor(random() * (random() < 0.7 ? 3 : 8));
     looks.set([between(0.17, 0.24), tile, between(0.85, 1.15)], i * 3);
+    radius[i] = looks[i * 3]! * 0.44;
     places[i * 4 + 3] = between(0, Math.PI * 2);
     aLook.needsUpdate = true;
   };
@@ -245,6 +253,17 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       next = now + between(3.5, 9);
     }
     for (let slot = 0; slot < FALLING; slot++) fall(slot, now);
+    // Na wodzie (nie w locie i nie tonący) liście się rozpychają.
+    const afloat = falling.flatMap((leaf, slot) => (leaf?.landed && airs[(total + slot) * 3]! > -0.005 ? [slot] : []));
+    if (afloat.length) {
+      const before = afloat.map((slot) => [places[(total + slot) * 4]!, places[(total + slot) * 4 + 1]!]);
+      spread(places, radius, [...resting, ...afloat.map((slot) => total + slot)]);
+      // Przesunięcie spadłego liścia zostaje na dalsze pływanie.
+      afloat.forEach((slot, n) => {
+        falling[slot]!.x += places[(total + slot) * 4]! - before[n]![0]!;
+        falling[slot]!.z += places[(total + slot) * 4 + 1]! - before[n]![1]!;
+      });
+    }
     aPlace.needsUpdate = aAir.needsUpdate = true;
   };
   return { mesh, update };
