@@ -2,6 +2,44 @@
 
 ## 2026-12-24
 
+Karmienie, płatki na kaczkach, kamera i liście.
+
+**Nowe**
+- Płatki lądują na grzbietach kaczek, leżą po kształcie ciała, zsuwają się i spadają. Zjada je właścicielka przy czyszczeniu piór albo sąsiadka, która dosięgnie szyją.
+- Kaczka, na której uzbiera się więcej karmy, delikatnie się otrzepuje: płatki spadają tuż obok i słychać cichy plusk.
+- Widok można pochylać w górę i w dół: prawym przyciskiem myszy, dwoma palcami albo Shift + kółko.
+- Spada osiem nowych gatunków liści: brzoza, lipa, buk, osika, wierzba, kasztanowiec, jarzębina i miłorząb.
+
+**Zmienione**
+- Kubek sypie zgodnie z przechyłem: najpierw się przechyla, potem płatki wysypują się z krawędzi. Krótkie kliknięcie wyrzuca ich parę.
+- Puszczony kubek stoi tym bardziej przechylony, im mniej w nim karmy.
+- Karmić można aż po dolną krawędź kadru.
+- Kaczki zbierają płatki z wody całym ciałem: po dalekie wyciągają szyję, po bliskie ją cofają, i kłapią dziobem przy samym płatku.
+- Woda ma gęstsze zmarszczki i mocniejszy ślad za kaczkami.
+- Liście spadają mniej więcej co sekundę.
+- Odbicia drzew z niskiej kamery sięgają dalej ku przodowi.
+- Głazy są suche w słońcu, bez mchu na wierzchu, z lekkim mchem od strony cienia.
+- W lewym rogu jest płycizna pod kępą trawy, dno przy lewym głazie i dolnej krawędzi łagodniejsze, a głaz ma cień pod wodą.
+- Gałęzie przy lewym brzegu leżą w nowych miejscach.
+- Po F11 boki są mniej obcięte, a u dołu widać więcej obrazu.
+
+**Poprawione**
+- Kaczki opływają gałęzie i głazy, zamiast przez nie przepływać.
+- Karma nie ląduje już w gałęzi przy krawędzi ekranu.
+- Przy krawędziach odbić w wodzie znika niebieskawa obwódka.
+- Wnętrze dzioba nie ma paska na linii wody.
+
+**W warsztacie (w grze wyłączone)**
+- Ruchome skrzydła samicy i plecy pod nimi, podgląd w `lab.html`. W pełni ruchoma kaczka powstaje jako osobny projekt.
+
+**Sprawdzone:** testy 37/37, kompilacja i budowanie bez błędów, wszystkie sposoby karmienia działają. Kl./s: 54 przy 1366×768, 33 przy 1920×1080, 60 przy 768×1024 (pojedynczy pomiar).
+
+**Niesprawdzone:** pochylanie dwoma palcami, prawdziwy tablet, dotyk i rysik, dźwięk, ruch na oko w dłuższej grze.
+
+Do commita: 723e6c1
+
+## 2026-12-24
+
 Początek wersji 2.1: woda i ruch kaczek.
 
 **Nowe**

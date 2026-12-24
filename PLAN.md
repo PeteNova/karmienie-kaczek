@@ -41,7 +41,7 @@ wystające z wody. Zamiast lightmap brzegu: obraz dna i światło w wierzchołka
 6 kaczek (2 kaczory, 4 samice). Wymagania bez zmian: co najmniej 30 kl./s na UHD 620.
 
 **Zmiana 2026-12-24 (decyzja użytkownika):** bez dalekiego brzegu i trawy, w głębi kadru
-głęboka woda z odbiciami drzew; widok można obracać o 25 stopni w każdą stronę.
+głęboka woda z odbiciami drzew; widok można obracać o 25 stopni w każdą stronę i pochylać w pionie.
 
 ## 3. Sterowanie
 

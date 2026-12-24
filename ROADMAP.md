@@ -80,12 +80,20 @@ Nie sprawdzono: prawdziwego tabletu, dotyku i rysika, brzmienia, ruchu wody w zw
 
 ## Wersja 2.1 (w toku, od 2026-12-24)
 
-Gałąź `wersja-2.1`. Zawiera wszystko od wersji 2.0 (lista w [CHANGES.md](CHANGES.md)). Po zakończeniu
-scalamy ją z `master` i oznaczamy tagiem `v2.1`.
+Gałąź `wersja-2.1`, kopia w prywatnym repozytorium `PeteNova/karmienie-kaczek` na GitHubie. Zawiera
+wszystko od wersji 2.0 (lista w [CHANGES.md](CHANGES.md)). Po zakończeniu scalamy ją z `master`
+i oznaczamy tagiem `v2.1`.
 
-Do poprawy:
-- ślad „V” nie nadąża za płynącą kaczką;
-- środki pierścieni nie pokrywają się z kaczkami.
+Stan 2026-12-24: testy logiki 37/37, kl./s (Chrome bez okna, UHD 620) 54 przy 1366x768, 33 przy
+1920x1080, 60 przy 768x1024.
+
+Do sprawdzenia na oko w dłuższej grze:
+- ślad „V” i środki pierścieni przy kaczkach (poprawione, nieocenione w dłuższej grze);
+- otrzepywanie i zasięg odbić przy pochylaniu kamery.
+
+Do sprawdzenia na tablecie: obracanie i pochylanie dwoma palcami, dotyk, rysik, dźwięk.
+
+Odłożone: rozkładane skrzydła. W grze są wyłączone, a w pełni ruchoma kaczka powstaje jako osobny projekt.
 
 ## Po wydaniu: kolejne scenerie
 

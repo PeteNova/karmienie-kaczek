@@ -21,12 +21,14 @@ Pliki w `public/assets/` powstają z `art/source/` i zdjęć w `art/images/`:
 ```
 python -I scripts/download_assets.py
 python scripts/read_photos.py          # gęstość kamieni, paleta, liście (pillow, numpy)
+python scripts/draw_leaves.py          # liście na wodzie: te ze zdjęcia i osiem narysowanych
 sh scripts/build_terrain.sh --final    # rzeźba terenu i kafle podłoża
 sh scripts/build_props.sh --final      # kamienie, głazy, gałęzie, pień, rośliny, cienie
 blender --background --factory-startup --python art/blender/build_audio.py
 blender --background --factory-startup --python art/blender/build_duck.py
 npx gltf-transform meshopt public/assets/duck_male.glb public/assets/duck_male.glb
 npx gltf-transform meshopt public/assets/duck_female.glb public/assets/duck_female.glb
+blender --background --factory-startup --python art/blender/build_wings.py   # skrzydła (w grze wyłączone)
 ```
 
 Kaczki wymagają ręcznie pobranych plików ze Sketchfab (ścieżki w `art/blender/build_duck.py`),
@@ -42,7 +44,7 @@ a głazy, gałęzie i pień plików z Tripo w `art/source/tripo/` (lista w [ASSE
 | `art/blender/` | skrypty Blendera (`blender --background --python`) |
 | `scripts/` | konwersje i narzędzia |
 
-## Obracanie widoku
+## Obracanie i pochylanie widoku
 
 Przeciągnij prawym przyciskiem myszy, na tablecie przesuń dwa palce. W bok jest po 25 stopni
 w każdą stronę (także kółkiem), w pionie kamera zjeżdża o 8 stopni albo wjeżdża o 16 (także Shift + kółko).
@@ -64,7 +66,15 @@ kładą dziób płasko na wodzie, po ten tuż przed piersią cofają szyję i si
 otwierając. Modele nie mają szczęki, więc dolną połówkę dzioba wycina `src/scene/bill.ts` (linia
 dzioba każdej płci jest w `src/config/models.ts`). Karma nie spada na kamienie, trawę ani gałęzie. Kaczki też przez nie nie przepływają:
 trzymają z dala dziób, tułów i ogon (`src/game/pond.ts`), a dalej płyną dookoła (`src/game/route.ts`).
-Stałe kubka są w `src/game/cup.ts`.
+Stałe kubka są w `src/game/cup.ts`. Puszczony kubek stoi tym bardziej przechylony, im mniej w nim karmy.
+
+Płatki, które spadną na kaczkę, leżą na grzbiecie i z czasem się zsuwają (`src/game/perch.ts`).
+Gdy uzbiera się ich więcej, kaczka delikatnie się otrzepuje.
+
+## Skrzydła (warsztat)
+
+W grze skrzydła się nie rozkładają (`WINGS = false` w `src/game/duck-brain.ts`). Niedokończoną próbę
+można oglądać pod `/lab.html` przy włączonym `npm run dev`; do zbudowanej gry ten podgląd nie trafia.
 
 ## Dla rodzica
 
