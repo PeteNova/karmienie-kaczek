@@ -323,7 +323,12 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         far += vec2(slope.x * 1.6 + slope.y * 0.8, slope.y * 2.4);
         // Z niskiej kamery drzewa sięgają w wodzie dalej ku patrzącemu.
         far.y *= uReach;
-        vec4 trees = texture2D(uPanorama, vec2(far.x / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, far.y / ${PANORAMA.v.toFixed(1)}));
+        // Gałęzie kołyszą się: pień i drugi brzeg przy dole stoją, im wyżej, tym większy ruch, a z wiatrem żywszy.
+        float high = smoothstep(0.2, 1.0, far.y), breeze = 0.35 + 0.65 * uWind;
+        vec2 sway = breeze * high * vec2(
+          0.012 * sin(uTime * 0.9 + far.y * 2.5 + far.x * 1.3) + 0.003 * sin(uTime * 3.1 + far.x * 37.0 + far.y * 23.0),
+          0.002 * sin(uTime * 2.3 + far.x * 29.0));
+        vec4 trees = texture2D(uPanorama, vec2((far.x + sway.x) / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, (far.y + sway.y) / ${PANORAMA.v.toFixed(1)}));
         vec3 mirrored = trees.rgb + skyAt(far.x, far.y) * trees.a;
         vec3 skyOnly = mirrored;
         vec4 at = uMirrorMatrix * vec4(vWorld, 1.0);
