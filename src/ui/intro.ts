@@ -1,5 +1,5 @@
 // Przejście z ekranu startowego (index.html) do gry: staw pojawia się w dużych pikselach, które maleją,
-// aż pikselowe kaczki stają się trójwymiarowe.
+// aż obraz robi się ostry.
 
 const TIME = 1800; // ms
 /** Bok piksela na początku, w pikselach ekranu. */

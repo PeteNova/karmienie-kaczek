@@ -56,7 +56,7 @@
     <pre></pre>
   </div>
   <script>
-    // Ekran startowy jak terminal: prawdziwe pliki w miarę wczytywania, pikselowe kaczki i błędy, jeśli jakiś zatrzyma grę.
+    // Ekran startowy jak terminal: prawdziwe pliki w miarę wczytywania i błędy, jeśli jakiś zatrzyma grę.
     (() => {
       const box = document.getElementById('loading');
       const log = box.querySelector('pre');
@@ -65,29 +65,13 @@
       const errors = [];
       const TOTAL = 26; // tyle mniej więcej plików wczytuje gra
       let files = 0;
-      // Kaczka z kwadratów: g łeb, y dziób, w obroża, b pierś, s grzbiet, k oko i ogon.
-      const art = ['......ggg...', '.....gggkg..', '.....ggggyyy', '.....gggg...', '......ww....', 'k....bbbb...',
-        'kksssbbbbb..', '.ssssssbbbb.', '.sssssssbbb.', '..ssssssbb..'];
-      const paint = { g: '#1f8a4c', k: '#4a5550', y: '#ffc62e', w: '#f2f2f2', b: '#9a5432', s: '#b9a993' };
-      let shown = 0; // ile wierszy kaczki już się "wypisało"
-      const escape = (text) => text.replace(/[&<]/g, (c) => (c === '&' ? '&amp;' : '&lt;'));
-      // Każdy kwadrat to dwa znaki bloku, żeby był mniej więcej kwadratowy.
-      const duck = () => art.slice(0, shown).map((row) => row.replace(/(.)\1*/g, (run, ch) =>
-        ch === '.' ? ' '.repeat(run.length * 2) : `<span style="color:${paint[ch]}">${'\u2588'.repeat(run.length * 2)}</span>`));
       const print = () => {
         const done = Math.min(20, Math.round((files / TOTAL) * 20));
-        const text = (list) => list.map(escape);
-        log.innerHTML = [...text(['C:\\STAW> kaczki.exe', '', ...lines.slice(-4), '',
+        log.textContent = ['C:\\STAW> kaczki.exe', '', ...lines.slice(-4), '',
           '[' + '\u2588'.repeat(done) + '\u2591'.repeat(20 - done) + '] ' + done * 5 + '%',
-          done >= 19 ? '> pikselowe kaczki -> 3D' : '> wczytywanie...', ...errors, '']), ...duck()].join('\n');
+          '> wczytywanie...', ...errors].join('\n');
       };
       print();
-      // Wiersze dochodzą po kolei w tempie wczytywania, nie szybciej niż co chwilę.
-      const typing = setInterval(() => {
-        const due = Math.ceil(Math.min(1, files / TOTAL) * art.length);
-        if (shown < due) { shown++; print(); }
-        if (shown >= art.length) clearInterval(typing);
-      }, 110);
       const seen = (entry) => {
         const name = entry.name.split('?')[0].split('/').pop();
         if (!/\.(glb|webp|jpg|json|mp3)$/.test(name)) return;
@@ -112,7 +96,6 @@
         if (!root.dataset.ready) return;
         clearTimeout(slow);
         watch.disconnect();
-        clearInterval(typing);
         box.remove();
       }).observe(root, { attributes: true, attributeFilter: ['data-ready'] });
     })();
