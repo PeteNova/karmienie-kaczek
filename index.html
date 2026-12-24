@@ -50,6 +50,27 @@
       <p>Tło: ezwa (domena publiczna). Plusk: rubberduck, OpenGameArt (CC0). Kamyki, faktury, kłoda i rośliny: Poly Haven (CC0). Głazy, gałęzie i pień: modele wygenerowane w Tripo.</p>
     </details>
   </dialog>
+  <div id="loading" style="position:fixed;left:0;right:0;bottom:0;z-index:3;padding:16px;color:#fff;font:16px/1.5 system-ui,sans-serif;white-space:pre-wrap;user-select:text;-webkit-user-select:text">Wczytywanie…</div>
+  <script>
+    // Zamiast pustego zielonego ekranu: co się dzieje przy starcie i jaki błąd go zatrzymał.
+    (() => {
+      const box = document.getElementById('loading');
+      const root = document.documentElement;
+      const show = (text) => {
+        // Brak trybu offline nie przeszkadza w grze.
+        if (!root.dataset.ready && !/ServiceWorker/.test(text)) box.textContent += '\nBłąd: ' + text;
+      };
+      addEventListener('error', (e) => show(e.message || 'nie wczytał się plik ' + (e.target.src || e.target.href)), true);
+      addEventListener('unhandledrejection', (e) => show(String(e.reason?.message || e.reason)));
+      const slow = setTimeout(() => { box.textContent += '\nTrwa to długo. Zrób zdjęcie tego ekranu.'; }, 45000);
+      new MutationObserver((_, watch) => {
+        if (!root.dataset.ready) return;
+        clearTimeout(slow);
+        watch.disconnect();
+        box.remove();
+      }).observe(root, { attributes: true, attributeFilter: ['data-ready'] });
+    })();
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
