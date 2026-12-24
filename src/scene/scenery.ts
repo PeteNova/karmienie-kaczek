@@ -5,9 +5,13 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GRADE_GLSL } from './grade.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
+import { deepen } from './terrain.ts';
 import { LIVE_LAYER } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { WET_GLSL, waterUniforms } from './wet.ts';
+
+/** Dalej niż ta linia nie ma już brzegu: trawa, głazy, pień i gałęzie odpadają. */
+const FAR_SHORE = -1.5;
 
 /** Liczby na instancję: położenie 3, obrót 4, skala 3, kolor 3. */
 const STRIDE = 13;
@@ -248,8 +252,18 @@ export async function loadScenery(): Promise<Scenery> {
   gltf.scene.traverse((source) => {
     if (!(source instanceof THREE.Mesh)) return;
     // Mech ma to samo ułożenie co głaz, na którym rośnie.
-    const rows = placement[source.name.replace(/^moss_/, '')];
-    if (!rows) return;
+    const placed = placement[source.name.replace(/^moss_/, '')];
+    if (!placed) return;
+    // Drobiazgi dna opadają razem z dnem, reszta z dalszego planu znika.
+    const onBed = /^(pebble|clod|twig|leaf)/.test(source.name);
+    const rows: number[] = [];
+    for (let i = 0; i < placed.length; i += STRIDE) {
+      const row = placed.slice(i, i + STRIDE);
+      if (onBed) row[1] = deepen(row[1]!, row[2]!);
+      else if (row[2]! < FAR_SHORE) continue;
+      rows.push(...row);
+    }
+    if (!rows.length) return;
     let material = source.name.startsWith('tuft') ? materials.grass : source.name.startsWith('leaf') ? leaf : materials.stone;
     const map = (source.material as THREE.MeshStandardMaterial).map;
     if (source.name.startsWith('moss')) material = materials.moss;
@@ -262,13 +276,7 @@ export async function loadScenery(): Promise<Scenery> {
       shared.set(map, material);
     }
     restoreScale(source);
-    // Trawa w głębi stoi (rysowana raz), kołysze się tylko ta bliżej kamery.
-    const groups = material === materials.grass
-      ? [rows.filter((_, i) => rows[i - (i % STRIDE) + 2]! > -10), rows.filter((_, i) => rows[i - (i % STRIDE) + 2]! <= -10)]
-      : [rows];
-    groups.forEach((group, far) => {
-      if (group.length) add(source, material, group, material === materials.grass && !far);
-    });
+    add(source, material, rows, material === materials.grass);
   });
   function add(source: THREE.Mesh, material: THREE.ShaderMaterial, rows: number[], moves: boolean): void {
     const count = rows.length / STRIDE;

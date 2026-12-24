@@ -16,7 +16,7 @@ import { loadScenery } from './scene/scenery.ts';
 import { createStill, LIVE_LAYER, MIRROR_LAYER } from './scene/still.ts';
 import { castSunShadows } from './scene/sunlight.ts';
 import { loadTerrain } from './scene/terrain.ts';
-import { frameCamera } from './scene/view.ts';
+import { frameCamera, MAX_YAW } from './scene/view.ts';
 import { PelletView } from './scene/pellets.ts';
 import { setupGuard } from './ui/guard.ts';
 import { setupParentPanel } from './ui/parent-panel.ts';
@@ -72,15 +72,28 @@ async function start(): Promise<void> {
   }
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);
+  let yaw = 0;
+  let turned = false;
+  let rest = 0; // ile jeszcze sekund do powrotu pełnej ostrości po obrocie
+  const SETTLE = 0.3;
+  /** Po obrocie kamery nieruchomy obraz i odbicie brzegu trzeba narysować od nowa. */
+  const view = (shore = true) => {
+    still.refresh(camera);
+    water.refresh(camera, shore);
+  };
+  const sharpness = () => {
+    const limit = quality.current.maxPixels * (rest > 0 ? 0.4 : 1);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(limit / (innerWidth * innerHeight))));
+    renderer.setSize(innerWidth, innerHeight);
+  };
   const resize = () => {
     // Limit pikseli: na dużych ekranach słaba karta nie nadąża z shaderem wody.
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(quality.current.maxPixels / (innerWidth * innerHeight))));
-    renderer.setSize(innerWidth, innerHeight);
-    frameCamera(camera, innerWidth / innerHeight);
+    sharpness();
+    camera.aspect = innerWidth / innerHeight;
+    frameCamera(camera, camera.aspect, yaw);
     // W węższym oknie staw do pływania jest węższy, żeby kaczki nie wychodziły poza kadr.
     POND.rx = Math.min(2.8, Math.max(2.2, (2.8 * camera.aspect) / 1.6));
-    still.refresh(camera);
-    water.refresh(camera);
+    view();
   };
   addEventListener('resize', resize);
   resize();
@@ -133,6 +146,12 @@ async function start(): Promise<void> {
       pour(place, amount);
     },
     paused: () => panel.open(),
+    rotate: (pixels) => {
+      // Przeciągnięcie przez całe okno to cały zakres; świat idzie za ręką.
+      const next = THREE.MathUtils.clamp(yaw - (pixels / innerWidth) * MAX_YAW * 2, -MAX_YAW, MAX_YAW);
+      turned ||= next !== yaw;
+      yaw = next;
+    },
     pick,
     nearDucks: () => {
       const duck = flock.ducks[Math.floor(Math.random() * flock.ducks.length)];
@@ -169,6 +188,21 @@ async function start(): Promise<void> {
     }
     time += dt;
     frames++;
+    // Obrót rysuje nieruchomą scenę od nowa w każdej klatce, więc na ten czas obraz ma mniej pikseli,
+    // a odbicie brzegu odświeża się co czwartą klatkę. Po zatrzymaniu wraca pełna jakość.
+    if (turned) {
+      turned = false;
+      if (rest <= 0) {
+        rest = SETTLE;
+        sharpness();
+      }
+      rest = SETTLE;
+      frameCamera(camera, camera.aspect, yaw);
+      view(frames % 4 === 0);
+    } else if (rest > 0 && (rest -= dt) <= 0) {
+      sharpness();
+      view();
+    }
     water.update(time);
     floating.update(time);
     scenery.update(time);

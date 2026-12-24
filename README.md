@@ -42,6 +42,11 @@ a głazy, gałęzie i pień plików z Tripo w `art/source/tripo/` (lista w [ASSE
 | `art/blender/` | skrypty Blendera (`blender --background --python`) |
 | `scripts/` | konwersje i narzędzia |
 
+## Obracanie widoku
+
+Przeciągnij prawym przyciskiem myszy (albo użyj kółka), na tablecie przesuń dwa palce w bok.
+Zakres to 25 stopni w każdą stronę.
+
 ## Dla rodzica
 
 Ustawienia (głośność, liczba kaczek, odgłosy, pokaz, pełny ekran, autorzy): przytrzymaj

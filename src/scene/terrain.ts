@@ -8,6 +8,24 @@ import { WET_GLSL, waterUniforms } from './wet.ts';
 
 /** Bok kafla podłoża w jednostkach gry; to samo w art/blender/build_terrain.py. */
 const TILE = 2;
+/** Brzeg po bokach znika pod wodą między tymi liniami (z maleje w głąb sceny). */
+const SINK_FROM = -0.7;
+const SINK_TO = -2.1;
+const SHALLOW_Y = -0.38;
+/** Dopiero na końcu sceny dno stopniowo schodzi w głębinę. */
+const DEEP_FROM = -2.2;
+const DEEP_TO = -5.5;
+const DEEP_Y = -1.45;
+
+const sunk = (z: number) => THREE.MathUtils.smoothstep(-z, -SINK_FROM, -SINK_TO);
+
+/** Wysokość punktu dna po zmianie dalszego planu; tak samo dla terenu i kamyków. */
+export function deepen(y: number, z: number): number {
+  // Najpierw sam suchy brzeg schodzi na płyciznę (dno zostaje, jak było), potem wszystko w głąb.
+  y += sunk(z) * THREE.MathUtils.smoothstep(y, -0.2, 0) * Math.min(0, SHALLOW_Y - y);
+  return y + THREE.MathUtils.smoothstep(-z, -DEEP_FROM, -DEEP_TO) * Math.min(0, DEEP_Y - y);
+}
+
 /** Zakres mapy cieni; te same liczby ma art/blender/build_props.py. */
 const SHADOW = { x0: -8.5, x1: 8.5, z0: -9, z1: 4.5 };
 
@@ -30,6 +48,28 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
   if (!mesh) throw new Error('brak siatki terenu');
   mesh.geometry.setAttribute('weights', mesh.geometry.getAttribute('_weights'));
   mesh.geometry.deleteAttribute('_weights');
+  // Kompresja trzyma wierzchołki w innej skali: przeliczamy na świat i opuszczamy dalsze dno.
+  mesh.updateWorldMatrix(true, false);
+  const packed = mesh.geometry.getAttribute('position');
+  const weights = mesh.geometry.getAttribute('weights');
+  const values = new Float32Array(packed.count * 3);
+  const dry = new Float32Array(packed.count * 4);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < packed.count; i++) {
+    v.fromBufferAttribute(packed, i).applyMatrix4(mesh.matrixWorld);
+    // Na zatopionym brzegu nie ma już lądu.
+    const land = 1 - sunk(v.z);
+    dry.set([weights.getX(i), weights.getY(i), weights.getZ(i), weights.getW(i) * land], i * 4);
+    v.y = deepen(v.y, v.z);
+    v.toArray(values, i * 3);
+  }
+  mesh.geometry.setAttribute('position', new THREE.BufferAttribute(values, 3));
+  mesh.geometry.setAttribute('weights', new THREE.BufferAttribute(dry, 4));
+  mesh.removeFromParent();
+  mesh.position.set(0, 0, 0);
+  mesh.quaternion.identity();
+  mesh.scale.set(1, 1, 1);
+  mesh.geometry.computeBoundingSphere();
   mesh.material = new THREE.ShaderMaterial({
     uniforms: { uMud: { value: tiles[0] }, uSand: { value: tiles[1] }, uGravel: { value: tiles[2] }, uShadow: { value: shadow }, uNoise: { value: createCloudTexture(256) }, ...sunUniforms, ...waterUniforms },
     vertexShader: /* glsl */ `
@@ -91,6 +131,5 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
   });
   // Po kamieniach: zasłonięte piksele podłoża odpadają, zanim zacznie się liczenie koloru.
   mesh.renderOrder = 1;
-  mesh.removeFromParent();
   return mesh;
 }

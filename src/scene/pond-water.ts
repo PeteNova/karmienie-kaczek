@@ -138,7 +138,8 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
 export interface PondWater {
   mesh: THREE.Mesh;
   /** Po zmianie rozmiaru okna albo kamery, po still.refresh(). Odbicie brzegu rysuje się tylko tutaj. */
-  refresh(camera: THREE.PerspectiveCamera): void;
+  /** Przy `shore = false` zostaje poprzednie odbicie brzegu (tańsza klatka w czasie obrotu). */
+  refresh(camera: THREE.PerspectiveCamera, shore?: boolean): void;
   /** Krąg na wodzie (dziób, karma). */
   /** Odświeża odbicie kaczek; wołać po przesunięciu stada, przed rysowaniem klatki. */
   reflectDucks(): void;
@@ -240,13 +241,13 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
 
         // Załamanie: oglądamy dno przesunięte według fali, na płyciźnie prawie wcale.
         vec3 bed = bedAt(uv);
-        float deep = clamp(-bed.y, 0.0, 1.0);
+        float deep = clamp(-bed.y, 0.0, 1.6);
         vec4 shifted = uViewProjection * vec4(bed + vec3(slope.x, 0.0, slope.y) * min(deep, 0.35) * 2.2, 1.0);
         vec2 to = shifted.xy / shifted.w * 0.5 + 0.5;
         vec3 hit = bedAt(to);
         // Przesunięcie nie może pokazać tego, co wystaje nad wodę.
         if (hit.y > 0.0) { to = uv; hit = bed; }
-        deep = clamp(-hit.y, 0.0, 1.0);
+        deep = clamp(-hit.y, 0.0, 1.6);
         vec3 color = texture2D(uColor, to).rgb;
 
         // Siatka załamanego słońca: dwie przesuwające się warstwy, tylko tam, gdzie dno nie leży w cieniu.
@@ -321,11 +322,12 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
   const forward = new THREE.Vector3();
   return {
     mesh,
-    refresh(camera) {
+    refresh(camera, shore = true) {
       renderer.getDrawingBufferSize(uniforms.uSize.value);
       camera.updateMatrixWorld();
       uniforms.uViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       uniforms.uInverse.value.copy(uniforms.uViewProjection.value).invert();
+      if (!shore) return;
 
       reflection.setSize(Math.round(uniforms.uSize.value.x / 2), Math.round(uniforms.uSize.value.y / 2));
       live.setSize(Math.round(uniforms.uSize.value.x / 3), Math.round(uniforms.uSize.value.y / 3));
