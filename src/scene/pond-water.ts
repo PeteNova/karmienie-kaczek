@@ -361,7 +361,16 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         mirrored = mix(mirrored, shore.rgb / max(shore.a, 0.001), shore.a);
         // Kaczki w odbiciu, rysowane co klatkę tą samą lustrzaną kamerą.
         vec4 calm = uMirrorMatrix * vec4(vWorld, 1.0);
-        calm.xy += slope * calm.w * vec2(0.12, 0.25);
+        // Przesunięcie odbicia przez falę rośnie z odległością przedmiotu od tafli: przy samym kadłubie
+        // jest zerowe, inaczej między kaczką a jej odbiciem prześwituje niebo.
+        float hugging = 0.0;
+        for (int i = 0; i < DUCK_SLOTS; i++) {
+          vec2 rel = vWorld.xz - uDucks[i].xy;
+          if (dot(rel, rel) > 1.0) continue;
+          float along = dot(rel, uDucks[i].zw), side = dot(rel, vec2(-uDucks[i].w, uDucks[i].z));
+          hugging = max(hugging, 1.0 - smoothstep(0.8, 2.2, along * along / 0.2 + side * side / 0.07));
+        }
+        calm.xy += slope * calm.w * vec2(0.12, 0.25) * (1.0 - hugging);
         vec4 duck = texture2DProj(uLive, calm);
         mirrored = mix(mirrored, duck.rgb / max(duck.a, 0.001), duck.a);
         // Fresnel wzmocniony: w głębi kadru rządzi odbicie, blisko kamery widać dno.

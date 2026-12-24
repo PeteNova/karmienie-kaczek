@@ -42,6 +42,11 @@ async function start(): Promise<void> {
   const still = createStill(renderer, scene);
   const water = createPondWater(renderer, scene, still, scenery.rocks);
   const floating = await loadFloating((at) => water.ripple(at, 0.45));
+  /** Krąg na tafli porusza też liście. */
+  const ripple = (at: Point, strength: number) => {
+    water.ripple(at, strength);
+    floating.ripple(at, strength);
+  };
   addDuckLights(scene);
 
   const pellets = new PelletView();
@@ -139,7 +144,7 @@ async function start(): Promise<void> {
   const panel = setupParentPanel(settings, applySettings);
 
   const splash = (p: Point) => {
-    water.ripple(p, 0.55);
+    ripple(p, 0.55);
     sound.splash();
   };
   const bucket = createBucket(pick);
@@ -220,7 +225,7 @@ async function start(): Promise<void> {
     }
     water.update(time);
     const { waves, wind } = water.surface();
-    floating.update(time, waves, wind);
+    floating.update(time, waves, wind, flock.ducks);
     scenery.update(time);
     updateControls(dt);
     if (demo.update(dt) && settings.demo && !panel.open()) pour(demoPlace(), 2);
@@ -233,17 +238,17 @@ async function start(): Promise<void> {
         previous[i] = brain.state;
       }
       ducks[i].update(brain, dt);
-      for (const kick of ducks[i].kicks) water.ripple(kick.at, kick.strength);
+      for (const kick of ducks[i].kicks) ripple(kick.at, kick.strength);
       const bill = bills[i]!;
       const under = ducks[i].bill(tip).y < 0;
       bill.wait -= dt;
       if (under !== bill.under) {
-        water.ripple(tip, 0.8);
+        ripple(tip, 0.8);
         if (under) sound.splash();
         bill.under = under;
         bill.wait = 0.16;
       } else if (under && bill.wait <= 0) {
-        water.ripple({ x: tip.x + (Math.random() - 0.5) * 0.08, z: tip.z + (Math.random() - 0.5) * 0.08 }, 0.35);
+        ripple({ x: tip.x + (Math.random() - 0.5) * 0.08, z: tip.z + (Math.random() - 0.5) * 0.08 }, 0.35);
         bill.wait = 0.16;
       }
     });

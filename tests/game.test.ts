@@ -1,3 +1,4 @@
+import { Drift } from '../src/game/drift.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DuckBrain } from '../src/game/duck-brain.ts';
@@ -256,4 +257,17 @@ test('liść ląduje na liściu piętro wyżej, a obok na wodzie', () => {
   assert.equal(restOn(places, radius, rise, 1, [0]), LAYER);
   assert.equal(restOn(places, radius, rise, 0, [1]), 2 * LAYER);
   assert.equal(restOn(places, radius, rise, 2, [0, 1]), 0);
+});
+
+test('krąg i kaczka przesuwają liść, a woda go wyhamowuje', () => {
+  const drift = new Drift(1);
+  const places = new Float32Array([0.5, 0, 0, 0]);
+  const still = { x: 0, z: 0 };
+  drift.ripple({ x: 0, z: 0 }, 0.8);
+  for (let i = 0; i < 600; i++) drift.update(1 / 60, places, [0], [], still);
+  const pushed = places[0]!;
+  assert.ok(pushed > 0.51 && pushed < 1, String(pushed));
+  assert.ok(Math.abs(drift.velocity[0]!) < 0.001);
+  drift.update(1 / 60, places, [0], [{ position: { x: pushed - 0.1, z: 0 }, heading: 0, speed: 1 }], still);
+  assert.ok(places[0]! > pushed + 0.2 && places[1]! > 0);
 });

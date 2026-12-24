@@ -1,7 +1,8 @@
 // Liście na stawie: pływające (gęsto przy brzegach, pojedyncze na środku) i co kilka sekund jeden
 // spadający, który zostawia krąg, chwilę pływa i tonie.
 import * as THREE from 'three';
-import type { Point } from '../game/pond.ts';
+import { Drift, type Swimmer } from '../game/drift.ts';
+import { keepOut, OBSTACLES, type Point } from '../game/pond.ts';
 import { restOn, spread } from '../game/spread.ts';
 import { GRADE_GLSL } from './grade.ts';
 import { seeded } from './random.ts';
@@ -79,7 +80,9 @@ function leafGeometry(): THREE.BufferGeometry {
 export interface Floating {
   mesh: THREE.InstancedMesh;
   /** `waves` i `wind` to stan tafli (pond-water.ts): liście unoszą się na niej i przechylają. */
-  update(time: number, waves?: THREE.Texture, wind?: number): void;
+  update(time: number, waves?: THREE.Texture, wind?: number, ducks?: readonly Swimmer[]): void;
+  /** Krąg na wodzie popycha liście. */
+  ripple(at: Point, strength: number): void;
 }
 
 export async function loadFloating(onLand: (at: Point) => void): Promise<Floating> {
@@ -121,6 +124,8 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
   // Na starcie żaden na żadnym nie leży; spadłe liście mogą.
   const rise = new Float32Array(count);
   let landings = 0;
+  const drift = new Drift(count);
+  let before = -1;
 
   const geometry = leafGeometry();
   const aPlace = new THREE.InstancedBufferAttribute(places, 4).setUsage(THREE.DynamicDrawUsage);
@@ -266,12 +271,15 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
         leaf.speed = 0;
         leaf.order = ++landings;
         rise[i] = under;
+        places[i * 4] = leaf.x;
+        places[i * 4 + 1] = leaf.z;
+        drift.velocity.fill(0, i * 2, i * 2 + 2);
         // Kręgi na wodzie tylko, gdy trafił w wodę, a nie w inny liść.
         if (under === 0) onLand({ x: leaf.x, z: leaf.z });
       }
       const afloat = now - leaf.born;
-      x = leaf.x + afloat * 0.006;
-      z = leaf.z + afloat * 0.004;
+      x = places[i * 4]!;
+      z = places[i * 4 + 1]!;
       turn = leaf.turn + leaf.spin * 0.4 * (1 - Math.exp(-afloat));
       // Nasiąka i powoli znika pod taflą.
       const sinking = THREE.MathUtils.clamp((afloat - AFLOAT) / SINK, 0, 1);
@@ -291,7 +299,9 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     airs.set([height, leaf.landed ? 0 : pitch, flat], i * 3);
   };
 
-  const update = (now: number, surface?: THREE.Texture, breeze = 0) => {
+  const update = (now: number, surface?: THREE.Texture, breeze = 0, ducks: readonly Swimmer[] = []) => {
+    const dt = before < 0 ? 0 : Math.min(0.05, now - before);
+    before = now;
     time.value = now;
     if (surface) waves.value = surface;
     wind.value = breeze;
@@ -301,8 +311,19 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       if (slot >= 0) spawn(slot, now);
       next = now + between(3.5, 9);
     }
+    // Lekki prąd z wiatrem, którego kierunek powoli krąży, więc skupiska nie odpływają na stałe.
+    const way = now * 0.045;
+    drift.update(dt, places, below(Infinity), ducks, { x: Math.cos(way) * 0.012 * breeze, z: Math.sin(way) * 0.007 * breeze });
+    // Zderzenia tylko między leżącymi na samej wodzie; te na wierzchu jadą po nich.
+    const level = below(Infinity).filter((i) => rise[i] === 0);
+    spread(places, radius, level);
+    for (const i of level) {
+      const free = keepOut({ x: places[i * 4]!, z: places[i * 4 + 1]! }, OBSTACLES.solid, 0.02);
+      places[i * 4] = free.x;
+      places[i * 4 + 1] = free.z;
+    }
     for (let slot = 0; slot < FALLING; slot++) fall(slot, now);
     aPlace.needsUpdate = aAir.needsUpdate = true;
   };
-  return { mesh, update };
+  return { mesh, update, ripple: (at, strength) => drift.ripple(at, strength) };
 }
