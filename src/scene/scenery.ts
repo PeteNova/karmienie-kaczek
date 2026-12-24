@@ -28,9 +28,19 @@ const CORNER_LEAVES = [
   ['leaf_0', -1.36, 2.45, 0.15, 0.7], ['leaf_3', -1.47, 2.56, 0.13, 2.6], ['leaf_5', -1.24, 2.57, 0.12, 4.4],
   ['leaf_1', -1.4, 2.27, 0.11, 5.5], ['leaf_4', -1.72, 2.25, 0.13, 1.7], ['leaf_6', -1.17, 2.37, 0.1, 3.3],
 ] as const;
+/** Zebrane między trawą a głazem: liście i [pomniejszona gałąź ze sceny, x, z, długość, obrót]. */
+const DRIFT_STICKS = [
+  ['branch3', -1.66, 2.12, 0.34, 0.5], ['branch2', -1.5, 2.2, 0.28, 2.4], ['branch3', -1.84, 2.2, 0.24, 4.1],
+  ['branch2', -1.56, 2.03, 0.22, 5.6], ['log', -1.76, 2.06, 0.2, 1.3], ['branch3', -1.4, 2.12, 0.18, 3.2],
+] as const;
+const DRIFT_LEAVES = [
+  ['leaf_2', -1.62, 2.18, 0.13, 0.3], ['leaf_7', -1.74, 2.13, 0.11, 3.9], ['leaf_0', -1.48, 2.09, 0.1, 2.0],
+  ['leaf_5', -1.86, 2.08, 0.12, 5.2], ['leaf_3', -1.58, 2.25, 0.11, 1.1], ['leaf_6', -1.7, 2.25, 0.09, 4.6],
+  ['leaf_4', -1.44, 2.18, 0.1, 0.9], ['leaf_1', -1.66, 2.02, 0.1, 2.9],
+] as const;
 
 /** Dodatkowe instancje dla modelu o tej nazwie, ułożone jak wiersze z placement.json. */
-function corner(name: string): number[] {
+function corner(name: string, source: THREE.Object3D): number[] {
   const rows: number[] = [];
   const put = (x: number, y: number, z: number, turn: number, size: number, tall: number, color: readonly number[]) =>
     rows.push(x, y, z, 0, Math.sin(turn / 2), 0, Math.cos(turn / 2), size, tall, size, ...color);
@@ -38,8 +48,18 @@ function corner(name: string): number[] {
     if (model === name) put(x, raised(x, z) - 0.025, z, turn, size, size * 0.85, [0.9, 0.74, 0.55]);
   }
   // Tuż nad taflą: leżą na wodzie i czubkach kamyków.
-  for (const [model, x, z, size, turn] of CORNER_LEAVES) {
+  for (const [model, x, z, size, turn] of [...CORNER_LEAVES, ...DRIFT_LEAVES]) {
     if (model === name) put(x, 0.012, z, turn, size, size, [0.95, 0.86, 0.72]);
+  }
+  // Gałąź zmniejszona do długości patyka; środek modelu trafia w podane miejsce.
+  const box = new THREE.Box3().setFromObject(source);
+  const middle = box.getCenter(new THREE.Vector3());
+  const span = box.getSize(new THREE.Vector3());
+  for (const [model, x, z, length, turn] of DRIFT_STICKS) {
+    if (model !== name) continue;
+    const size = (1.6 * length) / Math.max(span.x, span.y, span.z);
+    const off = middle.clone().multiplyScalar(size).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+    put(x - off.x, 0.04 - off.y, z - off.z, turn, size, size, [0.85, 0.72, 0.6]);
   }
   return rows;
 }
@@ -303,7 +323,7 @@ export async function loadScenery(): Promise<Scenery> {
       else if ((row[2]! < FAR_SHORE || sunk(row[0]!, row[2]!) > 0.5) && !/^(branch|log)/.test(source.name)) continue;
       rows.push(...row);
     }
-    rows.push(...corner(source.name));
+    rows.push(...corner(source.name, source));
     if (!rows.length) return;
     let material = source.name.startsWith('tuft') ? materials.grass : source.name.startsWith('leaf') ? leaf : materials.stone;
     const map = (source.material as THREE.MeshStandardMaterial).map;
