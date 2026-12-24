@@ -731,13 +731,14 @@ def build_placement():
         items.append((model, x, y, z, q, (s, s, tall), tone))
         occupy(x, z, s * 0.43)
 
-    # Gałęzie: cienkie, rozgałęzione w miejscach ze scene_2.jpeg, grube omszałe po bokach (środek, długość, kierunek).
-    for model, px, py, wide, turn, roll in [
-            ("branch3", 1010, 640, 340, -90, 0), ("branch3", 190, 560, 300, 88, 0), ("branch3", 115, 220, 210, -98, 0),
-            ("branch3", 975, 92, 160, 75, 0), ("branch2", 285, 205, 170, -65, 0), ("branch2", 1225, 345, 250, 112, 0)]:
+    # Gałęzie: cienkie, rozgałęzione w miejscach ze scene_2.jpeg, grube omszałe po bokach (środek, długość, kierunek,
+    # obrót wokół własnej osi, uniesienie końca).
+    for model, px, py, wide, turn, roll, tilt in [
+            ("branch3", 1010, 640, 340, -90, 0, 0), ("branch3", 190, 560, 300, 88, 0, 0), ("branch3", 135, 325, 250, -112, 40, 6),
+            ("branch2", 270, 290, 230, -20, -30, 10), ("branch2", 1225, 345, 250, 112, 0, 0)]:
         x, z = pixel_to_terrain(px, py)
         s = wide * units_per_pixel(x, z)
-        q = Euler((0, math.radians(roll), math.radians(turn))).to_quaternion()
+        q = Euler((math.radians(tilt), math.radians(roll), math.radians(turn))).to_quaternion()
         world = np.array([q @ Vector(v) for v in coords(bpy.data.objects[model].data)]) * s
         # Opuszczona, aż najniższe miejsca wejdą w podłoże.
         y = float((layout.height(x + world[:, 0], z - world[:, 1]) - world[:, 2]).max())
