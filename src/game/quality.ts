@@ -1,4 +1,5 @@
-// Jakość grafiki: ręczny poziom albo dopasowanie, które obniża poziomy, gdy brakuje kl./s. Tylko w dół, żeby nie migotało.
+// Jakość grafiki: stały poziom z LEVELS albo dopasowanie, które zmienia tylko rozdzielczość, żeby
+// utrzymać płynność. Kaczki i efekty zostają w komplecie.
 export const LEVELS = [
   { maxPixels: 1_450_000, reflectionEvery: 1, maxDucks: 6 },
   { maxPixels: 1_000_000, reflectionEvery: 1, maxDucks: 6 },
@@ -11,14 +12,21 @@ export const LEVELS = [
 export const GRAPHICS = ['auto60', 'auto30', '0', '1', '2', '3', '4'] as const;
 export type Graphics = (typeof GRAPHICS)[number];
 
-export const MIN_FPS = 34;
+export const MIN_FPS = 30;
 /** Ekran 60 Hz daje najwyżej 60, więc drobne wahania nie obniżają jakości. */
 export const MIN_FPS_60 = 57;
-const WINDOW = 4;
-const SETTLE = 3;
+/** Po obniżeniu celujemy tu, a podnosimy dopiero przy wyraźnym zapasie, żeby obraz nie migotał. */
+const TARGET_FPS = 36;
+const SPARE_FPS = 42;
+/** Najmniejsza część pikseli ekranu: poniżej obraz byłby nieczytelny. */
+export const MIN_SCALE = 0.15;
+const WINDOW = 3;
+const SETTLE = 2;
 
 export class Quality {
   level = 0;
+  /** W trybie automatycznym: jaka część pikseli ekranu jest rysowana (1 = pełna rozdzielczość). */
+  scale = 1;
   /** Płynność z ostatniej sekundy, do pokazania w ustawieniach. */
   fps = 0;
   private mode: Graphics = 'auto30';
@@ -31,18 +39,27 @@ export class Quality {
     return LEVELS[this.level];
   }
 
-  /** Zwraca true, gdy poziom się zmienił. Zmiana trybu na automatyczny zaczyna dopasowanie od najwyższego. */
-  setMode(mode: Graphics): boolean {
-    if (mode === this.mode) return false;
-    const before = this.level;
-    this.mode = mode;
-    this.level = mode.startsWith('auto') ? 0 : Number(mode);
-    this.time = -SETTLE;
-    this.frames = 0;
-    return this.level !== before;
+  get auto(): boolean {
+    return this.mode.startsWith('auto');
   }
 
-  /** dt: rzeczywisty czas klatki. Zwraca true, gdy poziom się zmienił. */
+  /** Ile razy zmniejszyć bok obrazu; `screen` to liczba pikseli ekranu w pełnej rozdzielczości. */
+  ratio(screen: number): number {
+    return Math.sqrt(this.auto ? this.scale : Math.min(1, this.current.maxPixels / screen));
+  }
+
+  /** Zwraca true, gdy tryb się zmienił. Dopasowanie zaczyna od pełnej rozdzielczości. */
+  setMode(mode: Graphics): boolean {
+    if (mode === this.mode) return false;
+    this.mode = mode;
+    this.level = this.auto ? 0 : Number(mode);
+    this.scale = 1;
+    this.time = -SETTLE;
+    this.frames = 0;
+    return true;
+  }
+
+  /** dt: rzeczywisty czas klatki. Zwraca true, gdy zmieniła się rozdzielczość. */
   update(dt: number): boolean {
     // Długa przerwa to uśpiona karta, nie wolna grafika.
     if (dt > 0.5) {
@@ -56,7 +73,7 @@ export class Quality {
       this.fps = this.shownFrames / this.shownTime;
       this.shownTime = this.shownFrames = 0;
     }
-    if (!this.mode.startsWith('auto')) return false;
+    if (!this.auto) return false;
     this.time += dt;
     if (this.time <= 0) return false;
     this.frames++;
@@ -64,10 +81,17 @@ export class Quality {
     const fps = this.frames / this.time;
     this.time = -SETTLE;
     this.frames = 0;
-    const wanted = this.mode === 'auto60' ? MIN_FPS_60 : MIN_FPS;
-    if (fps >= wanted || this.level === LEVELS.length - 1) return false;
-    // Daleko od celu schodzimy o dwa poziomy, żeby dopasowanie nie trwało pół minuty.
-    this.level = Math.min(LEVELS.length - 1, this.level + (this.mode === 'auto60' && fps < wanted * 0.65 ? 2 : 1));
+    const sixty = this.mode === 'auto60';
+    let next = this.scale;
+    if (fps < (sixty ? MIN_FPS_60 : MIN_FPS)) {
+      // Im dalej od celu, tym większy krok: koszt wody rośnie z liczbą pikseli.
+      const step = Math.min(0.9, Math.max(0.4, fps / (sixty ? 60 : TARGET_FPS)));
+      next = Math.max(MIN_SCALE, this.scale * step);
+    } else if (!sixty && fps > SPARE_FPS) {
+      next = Math.min(1, this.scale * 1.15);
+    }
+    if (next === this.scale) return false;
+    this.scale = next;
     return true;
   }
 }

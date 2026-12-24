@@ -47,6 +47,12 @@ a głazy, gałęzie i pień plików z Tripo w `art/source/tripo/` (lista w [ASSE
 Przeciągnij prawym przyciskiem myszy (albo użyj kółka), na tablecie przesuń dwa palce w bok.
 Zakres to 25 stopni w każdą stronę.
 
+## Płynność
+
+Domyślnie gra rysuje w pełnej rozdzielczości ekranu, a gdy klatek jest mniej niż 30, sama ją
+obniża (i podnosi z powrotem, gdy karta ma zapas). Kaczki i efekty zostają bez zmian. Poziom można
+ustawić na stałe w ustawieniach rodzica.
+
 ## Karmienie
 
 Karmić można na całej widocznej wodzie, także daleko w głębi (tam płatki są trochę powiększone).

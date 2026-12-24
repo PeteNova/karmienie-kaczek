@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { DuckBrain } from '../src/game/duck-brain.ts';
 import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
-import { LEVELS, Quality } from '../src/game/quality.ts';
+import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { Food, MAX_PELLETS } from '../src/game/food.ts';
 import { aim, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW } from '../src/game/pond.ts';
@@ -147,37 +147,52 @@ test('mniejsze stado też zjada karmę', () => {
   assert.equal(flock.eaten, 1);
 });
 
-test('jakość spada tylko przy wolnych klatkach i ma dolną granicę', () => {
-  const play = (quality: Quality, fps: number, seconds: number) => {
-    for (let i = 0; i < seconds * fps; i++) quality.update(1 / fps);
-  };
+const play = (quality: Quality, fps: number, seconds: number) => {
+  for (let i = 0; i < seconds * fps; i++) quality.update(1 / fps);
+};
+
+test('rozdzielczość spada tylko przy wolnych klatkach, ma dolną granicę i wraca', () => {
   const quality = new Quality();
   play(quality, 60, 60);
-  assert.equal(quality.level, 0);
+  assert.equal(quality.scale, 1);
   quality.update(5); // powrót z uśpionej karty
-  assert.equal(quality.level, 0);
-  play(quality, 20, 9);
-  assert.equal(quality.level, 1);
+  assert.equal(quality.scale, 1);
+  play(quality, 20, 6);
+  assert.ok(quality.scale < 1);
   play(quality, 20, 120);
-  assert.equal(quality.level, LEVELS.length - 1);
+  assert.equal(quality.scale, MIN_SCALE);
+  assert.equal(quality.level, 0); // kaczki i odbicia zostają w komplecie
+  play(quality, 60, 120);
+  assert.equal(quality.scale, 1);
+});
+
+test('słaba karta dostaje co najmniej 30 kl./s i obraz się uspokaja', () => {
+  // Karta, której liczba klatek zależy od liczby pikseli: przy pełnej rozdzielczości tylko `full`.
+  for (const full of [6, 12, 22, 29, 40]) {
+    const quality = new Quality();
+    const fps = () => Math.min(60, full / quality.scale);
+    let changes = 0;
+    for (let t = 0; t < 120; t += 1 / fps()) if (quality.update(1 / fps()) && t > 40) changes++;
+    assert.ok(fps() >= 30, `${full}: ${fps().toFixed(1)}`);
+    assert.equal(changes, 0, `${full}: zmiany po ustaleniu`);
+  }
 });
 
 test('grafika: dopasowanie do 60 kl./s, stały poziom i złe dane', () => {
-  const play = (quality: Quality, fps: number, seconds: number) => {
-    for (let i = 0; i < seconds * fps; i++) quality.update(1 / fps);
-  };
   const quality = new Quality();
   play(quality, 45, 60);
-  assert.equal(quality.level, 0); // do 30 kl./s wystarcza
-  quality.setMode('auto60');
-  play(quality, 50, 9);
-  assert.equal(quality.level, 1);
+  assert.equal(quality.scale, 1); // do 30 kl./s wystarcza
+  assert.equal(quality.setMode('auto60'), true);
+  play(quality, 50, 6);
+  const lowered = quality.scale;
+  assert.ok(lowered < 1);
   play(quality, 60, 60);
-  assert.equal(quality.level, 1);
+  assert.equal(quality.scale, lowered);
   assert.equal(Math.round(quality.fps), 60);
   assert.equal(quality.setMode('3'), true);
   play(quality, 15, 60);
   assert.equal(quality.level, 3); // ręczny poziom się nie zmienia
+  assert.equal(quality.ratio(2_400_000), 0.5);
   assert.equal(sanitize({ graphics: 'auto60' }).graphics, 'auto60');
   assert.equal(sanitize({ graphics: '9' }).graphics, DEFAULTS.graphics);
 });

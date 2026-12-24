@@ -91,12 +91,14 @@ async function start(): Promise<void> {
     water.refresh(camera, shore);
   };
   const sharpness = () => {
-    const limit = quality.current.maxPixels * (rest > 0 ? 0.7 : 1);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(limit / (innerWidth * innerHeight))));
+    const full = Math.min(devicePixelRatio, 1.5);
+    // W czasie obrotu nieruchoma scena jest rysowana od nowa co klatkę, więc ma mniej pikseli.
+    const turning = rest > 0 ? (quality.auto ? 0.4 : 0.7) : 1;
+    renderer.setPixelRatio(full * quality.ratio(innerWidth * innerHeight * full * full) * Math.sqrt(turning));
     renderer.setSize(innerWidth, innerHeight);
   };
   const resize = () => {
-    // Limit pikseli: na dużych ekranach słaba karta nie nadąża z shaderem wody.
+    // Słaba karta nie nadąża z shaderem wody w pełnej rozdzielczości, więc tu się ją dobiera.
     sharpness();
     camera.aspect = innerWidth / innerHeight;
     frameCamera(camera, camera.aspect, yaw);
@@ -186,7 +188,8 @@ async function start(): Promise<void> {
     timer.update(now);
     // Pierwsza klatka potrafi mieć czas sprzed utworzenia zegara, czyli ujemny krok.
     const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.05);
-    if (quality.update(timer.getDelta())) {
+    // Klatki z obrotu są droższe i nie mówią, co karta potrafi na co dzień.
+    if (rest <= 0 && quality.update(timer.getDelta())) {
       applySettings();
       resize();
     }
