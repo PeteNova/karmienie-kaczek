@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { bowl } from '../game/pond.ts';
 import { GRADE_GLSL } from './grade.ts';
 import { createCloudTexture } from './sky.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
@@ -16,6 +17,8 @@ const SHALLOW_Y = -0.38;
 const DEEP_FROM = -2.2;
 const DEEP_TO = -5.5;
 const DEEP_Y = -1.45;
+/** O tyle głębsza od płycizny jest niecka na środku (bowl w game/pond.ts). */
+const BOWL = 0.38;
 
 /** 0..1: jak bardzo brzeg w tym miejscu ma zniknąć: w głębi oraz daleko po bokach (widać tam po obrocie). */
 export const sunk = (x: number, z: number) => Math.max(
@@ -27,7 +30,9 @@ export const sunk = (x: number, z: number) => Math.max(
 export function deepen(x: number, y: number, z: number): number {
   // Najpierw sam suchy brzeg schodzi na płyciznę (dno zostaje, jak było), potem wszystko w głąb.
   y += sunk(x, z) * THREE.MathUtils.smoothstep(y, -0.2, 0) * Math.min(0, SHALLOW_Y - y);
-  return y + THREE.MathUtils.smoothstep(-z, -DEEP_FROM, -DEEP_TO) * Math.min(0, DEEP_Y - y);
+  y += THREE.MathUtils.smoothstep(-z, -DEEP_FROM, -DEEP_TO) * Math.min(0, DEEP_Y - y);
+  // Niecka tylko tam, gdzie już jest woda; suchy brzeg zostaje.
+  return y - BOWL * bowl(x, z) * THREE.MathUtils.smoothstep(-y, 0.05, 0.3);
 }
 
 /** Zakres mapy cieni; te same liczby ma art/blender/build_props.py. */

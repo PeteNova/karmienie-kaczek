@@ -6,7 +6,7 @@ import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { Food, MAX_PELLETS } from '../src/game/food.ts';
-import { aim, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW } from '../src/game/pond.ts';
+import { aim, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW } from '../src/game/pond.ts';
 
 test('rzut poza widok ląduje na widocznej wodzie, a daleki rzut zostaje daleko', () => {
   for (const p of [{ x: 50, z: 50 }, { x: -90, z: 0 }, { x: 0, z: -100 }, { x: NaN, z: 0 }]) {
@@ -230,4 +230,9 @@ test('wiaderko ciekawi tylko część stada: najśmielsza płynie pierwsza, resz
   food.throwFood(bucket, 1);
   step(0.1, bucket);
   assert.equal(curious(), 0, 'karma ważniejsza od wiaderka');
+});
+
+test('pionowe nurkowanie tylko w głębszej wodzie', () => {
+  assert.ok(canDive({ x: 0, z: -1.3 }) && canDive({ x: 2, z: -6 }));
+  for (const p of [{ x: 0, z: 0.8 }, { x: 2.6, z: -0.7 }, { x: -2.5, z: -1.5 }]) assert.ok(!canDive(p), JSON.stringify(p));
 });

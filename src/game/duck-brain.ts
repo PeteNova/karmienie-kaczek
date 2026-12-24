@@ -17,6 +17,8 @@ export class DuckBrain {
   position: Point;
   heading = 0.6; // obrót wokół Y; 0 = przodem do kamery (+Z)
   speed = 0;
+  /** Sekundy, przez które nurkuje w miejscu (ustawia widok kaczki). */
+  tipping = 0;
   /** Płynne schodzenie innym z drogi (liczy stado). */
   readonly drift = { x: 0, z: 0 };
   eaten = 0;
@@ -65,6 +67,7 @@ export class DuckBrain {
 
     switch (this.state) {
       case 'swim': {
+        if ((this.tipping -= dt) > 0) { this.speed = 0; break; }
         if (Math.hypot(this.wander.x - this.position.x, this.wander.z - this.position.z) < 0.25) {
           const a = this.random() * Math.PI * 2;
           const r = Math.sqrt(this.random()) * 0.6;

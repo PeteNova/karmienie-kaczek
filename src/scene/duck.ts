@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { ANIMATIONS, type AnimationName, type ModelConfig } from '../config/models.ts';
 import type { DuckBrain, DuckState } from '../game/duck-brain.ts';
+import { canDive } from '../game/pond.ts';
 import { underwater } from './underwater.ts';
 
 const IDLE: AnimationName[] = ['preen', 'quack', 'dive', 'preen', 'shake'];
@@ -181,7 +182,12 @@ export class DuckView {
       this.idleIn -= dt;
       if (this.idleIn <= 0) {
         this.idleIn = 7 + Math.random() * 8;
-        this.play(IDLE[Math.floor(Math.random() * IDLE.length)], 0.3);
+        // Pionowo dziobem w dół tylko tam, gdzie głowa się zmieści; inaczej czyści pióra.
+        const picked = IDLE[Math.floor(Math.random() * IDLE.length)]!;
+        const ahead = { x: brain.position.x + Math.sin(brain.heading) * 0.45, z: brain.position.z + Math.cos(brain.heading) * 0.45 };
+        const dive = picked === 'dive' && canDive(brain.position) && canDive(ahead);
+        if (dive) brain.tipping = this.actions.dive.getClip().duration;
+        this.play(picked === 'dive' && !dive ? 'preen' : picked, 0.3);
       }
     }
     // Szybkie odtwarzanie kołysało kadłubem na boki; tempo płynięcia widać po nogach.

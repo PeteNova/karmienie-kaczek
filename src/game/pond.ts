@@ -58,3 +58,14 @@ export function swimmable(p: Point): Point {
   const z = Math.min(2.2, Math.max(REACH.far - 1, p.z));
   return keepOut({ x, z }, OBSTACLES.solid, 0.25, 0.6);
 }
+
+const smooth = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** 0..1: łagodna niecka na środku stawu, o tyle głębiej niż płycizna (rzeźbi ją terrain.ts). */
+export const bowl = (x: number, z: number) => 1 - smooth(0.4, 1, Math.hypot(x / 2.6, (z + 1.3) / 2.2));
+
+/** Czy jest dość wody, żeby kaczka stanęła w niej pionowo dziobem w dół (w głębi stawu zawsze). */
+export const canDive = (p: Point) => bowl(p.x, p.z) > 0.7 || p.z < -3.6;
