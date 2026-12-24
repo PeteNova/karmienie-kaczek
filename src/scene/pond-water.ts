@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import { CAMERA, type Point } from '../game/pond.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
-import { createTrees } from './trees.ts';
 import { LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER, type Still } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { createWaves, WAVE_AREA, type Rock } from './waves.ts';
@@ -71,7 +70,7 @@ const PANORAMA = { u: 1.7, v: 1.7 };
  * nieba: samo niebo z chmurami liczy woda co klatkę, bo chmury płyną.
  */
 function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): THREE.Texture {
-  const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType });
   const material = new THREE.ShaderMaterial({
     uniforms: { uNoise: { value: clouds } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -84,7 +83,7 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
         float v = vUv.y * ${PANORAMA.v.toFixed(1)};
         vec3 color = vec3(0.0);
         float open = 1.0;
-        // Niskie zarośla drugiego brzegu; środek otwarty na niebo. Drzewa dokłada createTrees().
+        // Niskie zarośla drugiego brzegu; środek otwarty na niebo.
         float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.6 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.45
           + (n(vec2(u * 13.0, v * 11.0) + 0.7) - 0.5) * 0.3;
         float crown = (1.0 - smoothstep(0.08, 0.18, v - ragged * 0.3)) * smoothstep(0.1, 0.24, abs(u) + ragged * 0.15);
@@ -101,7 +100,7 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
         // Jesienią korony są przerzedzone: między kępami liści widać niebo.
         float gaps = smoothstep(0.5, 0.62, n(vec2(u * 5.5, v * 4.2) + 0.83) * 0.65 + n(vec2(u * 15.0, v * 12.0) + 0.29) * 0.35);
         float holes = gaps * smoothstep(0.1, 0.3, v);
-        // Przygaszone i prześwitujące, żeby nie odcinały się od przerzedzonych drzew przed nimi.
+        // Przygaszone i prześwitujące, żeby nie odcinały się od nieba.
         foliage = mix(foliage, vec3(0.28, 0.2, 0.16), 0.3);
         float cover = 0.65 * crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes);
         color = mix(color, foliage, cover);
@@ -116,24 +115,12 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
   const scene = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   quad.frustumCulled = false;
-  const trees = createTrees();
   scene.add(quad);
-  // Drzewa widzi oko nad horyzontem z tym samym zakresem, co panorama: u = x / -z, v = y / -z.
-  const eye = new THREE.PerspectiveCamera();
-  eye.projectionMatrix.makePerspective(-PANORAMA.u, PANORAMA.u, PANORAMA.v, 0, 1, 400);
   renderer.setRenderTarget(target);
   renderer.render(scene, new THREE.Camera());
-  // Bez czyszczenia: drzewa rosną na namalowanym tle.
-  const clear = renderer.autoClear;
-  renderer.autoClear = false;
-  renderer.clearDepth();
-  renderer.render(trees, eye);
-  renderer.autoClear = clear;
   renderer.setRenderTarget(null);
   quad.geometry.dispose();
   material.dispose();
-  trees.geometry.dispose();
-  (trees.material as THREE.Material).dispose();
   return target.texture;
 }
 
