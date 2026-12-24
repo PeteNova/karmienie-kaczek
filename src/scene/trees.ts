@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 /** Środek pnia (u), wysokość (v), czy w lustrze i ile drzewo ginie w mgiełce. */
 const PLACES = [
-  [0.32, 1.1, false, 0.32],
+  [0.38, 0.56, false, 0.5],
 ] as const;
 
 export async function loadTreeImage(): Promise<THREE.Texture> {
