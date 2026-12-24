@@ -242,14 +242,15 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // W głębi drobne fale zlewają się w gładką taflę: bez tego odbicia drzew rwą się w ziarno.
         float reach = smoothstep(3.5, 9.0, length(cameraPosition - vWorld));
         // Przy brzegu tafla prawie gładka (porusza ją to, co pływa i spada), w głębi wzburzona.
-        slope *= mix(0.3, 0.9, reach);
+        slope *= mix(0.3, 0.55, reach);
         // Wyraźne zmarszczki w poprzek widoku, jak na scene_2.jpeg: kilka ciągów fal o wygiętych grzbietach,
         // w nierównych płatach. Najkrótsze gasną w głębi, zanim zrobią się ziarnem.
         // Wygięcie grzbietów z gładkich sinusów: szum z tekstury łamał je w drobne oczka.
         vec2 warp = vec2(sin(p.x * 2.3 + sin(p.y * 1.1) * 1.7) + 0.6 * sin(p.x * 4.1 - p.y * 0.7),
                          sin(p.x * 1.7 - sin(p.y * 1.9) * 1.4 + 2.0) + 0.6 * sin(p.x * 3.3 + p.y * 1.3));
         float patchy = sin(p.x * 0.9 + p.y * 0.6 + uTime * 0.21) * sin(p.x * 0.5 - p.y * 1.2 - uTime * 0.17);
-        float gust = (0.85 + 0.45 * patchy) * mix(0.06, 2.0, smoothstep(3.8, 7.5, length(cameraPosition - vWorld)));
+        float gust = (0.85 + 0.45 * patchy) * mix(0.06, 1.25, smoothstep(3.8, 6.0, length(cameraPosition - vWorld)))
+          * mix(1.0, 0.6, smoothstep(6.0, 13.0, length(cameraPosition - vWorld)));
         float away = length(cameraPosition - vWorld);
         // Pięć ciągów o różnych długościach i kierunkach; ostrzejsze grzbiety niż w sinusoidzie.
         const vec2 W1 = vec2(0.07, 0.998), W2 = vec2(-0.26, 0.966), W3 = vec2(0.45, 0.893), W4 = vec2(-0.62, 0.785), W5 = vec2(0.86, 0.51);
@@ -258,9 +259,13 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float a3 = dot(p, W3) * 21.0 - uTime * 3.4 + (warp.x - warp.y) * 2.3;
         float a4 = dot(p, W4) * 16.0 - uTime * 3.0 + warp.y * 2.6;
         float a5 = dot(p, W5) * 27.0 - uTime * 3.8 + warp.x * 2.8;
-        float near1 = 1.0 - smoothstep(10.0, 24.0, away), near2 = 1.0 - smoothstep(7.0, 15.0, away);
+        // Im dalej, tym gęściej i łagodniej: długie grzbiety gasną, a wchodzą drobne.
+        float near1 = 1.0 - smoothstep(5.5, 10.0, away), near2 = 1.0 - smoothstep(7.0, 15.0, away);
+        float distant = smoothstep(5.0, 9.0, away) * (1.0 - smoothstep(12.0, 19.0, away));
+        slope += gust * W1 * cos(dot(p, W1) * 29.0 - uTime * 3.9 + warp.x * 3.1) * 0.013 * distant;
+        slope += gust * W3 * cos(dot(p, W3) * 37.0 - uTime * 4.4 + warp.y * 3.6) * 0.008 * distant;
         slope += gust * W1 * (cos(a1) + 0.3 * cos(2.0 * a1)) * 0.022 * near1;
-        slope += gust * W2 * (cos(a2) + 0.3 * cos(2.0 * a2)) * 0.022 * (1.0 - smoothstep(14.0, 32.0, away));
+        slope += gust * W2 * (cos(a2) + 0.3 * cos(2.0 * a2)) * 0.022 * (1.0 - smoothstep(5.0, 9.0, away));
         slope += gust * W3 * cos(a3) * 0.015 * near2 * (0.6 + 0.4 * warp.y);
         slope += gust * W4 * cos(a4) * 0.012 * near1 * (0.6 - 0.4 * warp.x);
         slope += gust * W5 * cos(a5) * 0.008 * near2;
