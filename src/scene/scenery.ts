@@ -231,11 +231,11 @@ export interface Scenery {
 export async function loadScenery(): Promise<Scenery> {
   const textures = new THREE.TextureLoader();
   const [gltf, placement, leaves, rock, rockNormal] = await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/v2/props.glb'),
-    fetch('/assets/v2/placement.json').then((r) => r.json() as Promise<Record<string, number[]>>),
-    textures.loadAsync('/assets/v2/leaves.webp'),
-    textures.loadAsync('/assets/v2/rock.webp'),
-    textures.loadAsync('/assets/v2/rock_nor.webp'),
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('assets/v2/props.glb'),
+    fetch('assets/v2/placement.json').then((r) => r.json() as Promise<Record<string, number[]>>),
+    textures.loadAsync('assets/v2/leaves.webp'),
+    textures.loadAsync('assets/v2/rock.webp'),
+    textures.loadAsync('assets/v2/rock_nor.webp'),
   ]);
   const materials = createMaterials(createStoneNoise());
   leaves.flipY = false;

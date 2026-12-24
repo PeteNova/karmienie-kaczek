@@ -57,7 +57,7 @@ function shapeAt(open: number): number[] {
 let loading: Promise<WingSet> | null = null;
 
 export function loadWings(): Promise<WingSet> {
-  loading ??= new GLTFLoader().loadAsync('/assets/wings.glb').then((gltf) => gltf.scene);
+  loading ??= new GLTFLoader().loadAsync('assets/wings.glb').then((gltf) => gltf.scene);
   return loading;
 }
 

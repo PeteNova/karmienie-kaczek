@@ -43,9 +43,9 @@ const SHADOW = { x0: -8.5, x1: 8.5, z0: -9, z1: 4.5 };
 export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
   const textures = new THREE.TextureLoader();
   const [gltf, shadow, ...tiles] = await Promise.all([
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/assets/v2/terrain.glb'),
-    textures.loadAsync('/assets/v2/shadow.jpg'),
-    ...['mud', 'sand', 'gravel'].map((name) => textures.loadAsync(`/assets/v2/bed_${name}.jpg`)),
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('assets/v2/terrain.glb'),
+    textures.loadAsync('assets/v2/shadow.jpg'),
+    ...['mud', 'sand', 'gravel'].map((name) => textures.loadAsync(`assets/v2/bed_${name}.jpg`)),
   ]);
   for (const tile of tiles) {
     tile.colorSpace = THREE.SRGBColorSpace;

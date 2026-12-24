@@ -74,7 +74,7 @@ export class Sound {
     const context = this.context!;
     await Promise.all([...QUACKS, ...SPLASHES, 'ambient'].map(async (name) => {
       try {
-        const response = await fetch(`/assets/audio/${name}.mp3`);
+        const response = await fetch(`assets/audio/${name}.mp3`);
         const buffer = await context.decodeAudioData(await response.arrayBuffer());
         this.buffers.set(name, buffer);
         if (name === 'ambient') {

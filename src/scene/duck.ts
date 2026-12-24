@@ -306,7 +306,7 @@ export class DuckView {
   static async load(config: ModelConfig): Promise<(look: DuckLook) => DuckView> {
     const [gltf, wings, back] = await Promise.all([
       new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(config.url), loadWings(),
-      config.plumage === 'hen' ? new THREE.TextureLoader().loadAsync('/assets/back.webp') : null,
+      config.plumage === 'hen' ? new THREE.TextureLoader().loadAsync('assets/back.webp') : null,
     ]);
     if (back) {
       back.flipY = false;

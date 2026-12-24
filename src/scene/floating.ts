@@ -93,7 +93,7 @@ export interface Floating {
 }
 
 export async function loadFloating(onLand: (at: Point) => void): Promise<Floating> {
-  const map = await new THREE.TextureLoader().loadAsync('/assets/v2/leaves_water.webp');
+  const map = await new THREE.TextureLoader().loadAsync('assets/v2/leaves_water.webp');
   map.flipY = false;
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
