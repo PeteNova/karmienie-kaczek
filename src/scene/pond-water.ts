@@ -323,11 +323,13 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         far += vec2(slope.x * 1.6 + slope.y * 0.8, slope.y * 2.4);
         // Z niskiej kamery drzewa sięgają w wodzie dalej ku patrzącemu.
         far.y *= uReach;
-        // Gałęzie kołyszą się: pień i drugi brzeg przy dole stoją, im wyżej, tym większy ruch, a z wiatrem żywszy.
-        float high = smoothstep(0.2, 1.0, far.y), breeze = 0.35 + 0.65 * uWind;
-        vec2 sway = breeze * high * vec2(
-          0.012 * sin(uTime * 0.9 + far.y * 2.5 + far.x * 1.3) + 0.003 * sin(uTime * 3.1 + far.x * 37.0 + far.y * 23.0),
-          0.002 * sin(uTime * 2.3 + far.x * 29.0));
+        // Drzewo się kołysze: pień i drugi brzeg przy dole stoją, korona buja się cała, a kępy w niej
+        // poruszają się każda w swoim rytmie (faza z gładkiego szumu). Z wiatrem żywiej.
+        float crownMask = smoothstep(0.13, 0.4, far.y), breeze = 0.45 + 0.55 * uWind;
+        float clump = texture2D(uClouds, far * 1.7).r * 25.0;
+        vec2 sway = breeze * crownMask * (
+          vec2(0.009 * sin(uTime * 0.9 + far.y * 2.5 + far.x * 1.3), 0.0)
+          + vec2(0.007 * sin(uTime * 2.1 + clump), 0.005 * sin(uTime * 2.7 + clump * 1.7)));
         vec4 trees = texture2D(uPanorama, vec2((far.x + sway.x) / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, (far.y + sway.y) / ${PANORAMA.v.toFixed(1)}));
         vec3 mirrored = trees.rgb + skyAt(far.x, far.y) * trees.a;
         vec3 skyOnly = mirrored;
