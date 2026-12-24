@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GRADE_GLSL } from './grade.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
-import { deepen } from './terrain.ts';
+import { deepen, sunk } from './terrain.ts';
 import { LIVE_LAYER } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { WET_GLSL, waterUniforms } from './wet.ts';
@@ -259,8 +259,8 @@ export async function loadScenery(): Promise<Scenery> {
     const rows: number[] = [];
     for (let i = 0; i < placed.length; i += STRIDE) {
       const row = placed.slice(i, i + STRIDE);
-      if (onBed) row[1] = deepen(row[1]!, row[2]!);
-      else if (row[2]! < FAR_SHORE && !/^(branch|log)/.test(source.name)) continue;
+      if (onBed) row[1] = deepen(row[0]!, row[1]!, row[2]!);
+      else if ((row[2]! < FAR_SHORE || sunk(row[0]!, row[2]!) > 0.5) && !/^(branch|log)/.test(source.name)) continue;
       rows.push(...row);
     }
     if (!rows.length) return;

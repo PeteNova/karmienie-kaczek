@@ -17,12 +17,16 @@ const DEEP_FROM = -2.2;
 const DEEP_TO = -5.5;
 const DEEP_Y = -1.45;
 
-const sunk = (z: number) => THREE.MathUtils.smoothstep(-z, -SINK_FROM, -SINK_TO);
+/** 0..1: jak bardzo brzeg w tym miejscu ma zniknąć: w głębi oraz daleko po bokach (widać tam po obrocie). */
+export const sunk = (x: number, z: number) => Math.max(
+  THREE.MathUtils.smoothstep(-z, -SINK_FROM, -SINK_TO),
+  THREE.MathUtils.smoothstep(Math.abs(x), 2.9, 3.7) * THREE.MathUtils.smoothstep(-z, -1.2, -0.2),
+);
 
 /** Wysokość punktu dna po zmianie dalszego planu; tak samo dla terenu i kamyków. */
-export function deepen(y: number, z: number): number {
+export function deepen(x: number, y: number, z: number): number {
   // Najpierw sam suchy brzeg schodzi na płyciznę (dno zostaje, jak było), potem wszystko w głąb.
-  y += sunk(z) * THREE.MathUtils.smoothstep(y, -0.2, 0) * Math.min(0, SHALLOW_Y - y);
+  y += sunk(x, z) * THREE.MathUtils.smoothstep(y, -0.2, 0) * Math.min(0, SHALLOW_Y - y);
   return y + THREE.MathUtils.smoothstep(-z, -DEEP_FROM, -DEEP_TO) * Math.min(0, DEEP_Y - y);
 }
 
@@ -58,9 +62,9 @@ export async function loadTerrain(anisotropy: number): Promise<THREE.Mesh> {
   for (let i = 0; i < packed.count; i++) {
     v.fromBufferAttribute(packed, i).applyMatrix4(mesh.matrixWorld);
     // Na zatopionym brzegu nie ma już lądu.
-    const land = 1 - sunk(v.z);
+    const land = 1 - sunk(v.x, v.z);
     dry.set([weights.getX(i), weights.getY(i), weights.getZ(i), weights.getW(i) * land], i * 4);
-    v.y = deepen(v.y, v.z);
+    v.y = deepen(v.x, v.y, v.z);
     v.toArray(values, i * 3);
   }
   mesh.geometry.setAttribute('position', new THREE.BufferAttribute(values, 3));
