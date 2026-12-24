@@ -62,6 +62,7 @@ const CHATTER = 6; // otwarć dzioba na sekundę
 const BENDS: [number, number][] = [[-0.3, 2.2], [-1.3, 1.5], [-2.3, 0.5]];
 const POSES = 7; // tyle odległości od szyi cofniętej do wyciągniętej ma zapamiętaną pozę
 const WATER = 0.027; // wysokość czubka dzioba nad taflą przy zbieraniu
+const GRAB_HEIGHT = 0.075; // wyżej czubek nie łapie płatków
 /** Pochylenie tułowia: po dalekie płatki pochyla się cały. */
 const leanFor = (reach: number) => THREE.MathUtils.lerp(0.04, 0.36, THREE.MathUtils.smoothstep(reach, 0.48, NECK.far));
 const pitchFor = (reach: number) => THREE.MathUtils.lerp(STEEP, FLAT, THREE.MathUtils.smoothstep(reach, NECK.near, 0.53));
@@ -338,7 +339,8 @@ export class DuckView {
     const biting = brain.state === 'eat' && brain.stateTime > 0.2 && brain.stateTime < 0.55 ? 1 : 0;
     // Nie zawsze tak samo szeroko.
     const wide = 0.7 + 0.3 * Math.sin(this.sip * 8.3 + this.phase);
-    const gape = Math.max(this.grazing, biting) * wide * (0.5 - 0.5 * Math.cos(this.sip * Math.PI * 2 * CHATTER));
+    // Przy zbieraniu dziób kłapie w tym samym rytmie, w którym gra łapie płatki.
+    const gape = skimming ? brain.gape * wide : Math.max(this.grazing, biting) * wide * (0.5 - 0.5 * Math.cos(this.sip * Math.PI * 2 * CHATTER));
     for (const jaw of this.jaws) jaw[0] = gape > 0.02 ? gape : 0;
     if (this.grazing < 0.01) return;
     const k = this.grazing;
@@ -367,6 +369,7 @@ export class DuckView {
     // Sprawdzenie, gdzie czubek naprawdę trafił, i drobna poprawka w bok i w pionie.
     this.root.updateMatrixWorld(true);
     this.tip.getWorldPosition(mouth);
+    brain.bill = { x: mouth.x, z: mouth.z, wet: mouth.y < GRAB_HEIGHT };
     const aside = (mouth.x - brain.position.x) * Math.cos(brain.heading) - (mouth.z - brain.position.z) * Math.sin(brain.heading);
     this.swing = THREE.MathUtils.clamp(this.swing + (brain.side - aside) * Math.min(1, dt * 9) * 3, -1.2, 1.2);
     this.lift = THREE.MathUtils.clamp(this.lift + (mouth.y - WATER) * Math.min(1, dt * 9) * 1.5, -0.35, 0.35);

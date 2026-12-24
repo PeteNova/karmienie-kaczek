@@ -114,6 +114,19 @@ export class Food {
     }
   }
 
+  /** Przysuwa pływający płatek o najwyżej `step` m w stronę `to` (woda wciągana przez dziób). */
+  tug(grain: Grain, to: Point, step: number): void {
+    const dx = to.x - grain.target.x;
+    const dz = to.z - grain.target.z;
+    const d = Math.hypot(dx, dz);
+    if (!grain.alive || !grain.landed || d < 1e-4) return;
+    const part = Math.min(1, step / d);
+    grain.target = { x: grain.target.x + dx * part, z: grain.target.z + dz * part };
+    grain.splay.x += dx * part;
+    grain.splay.z += dz * part;
+    this.touch(grain);
+  }
+
   remove(grain: Grain): void {
     if (!grain.alive) return;
     const i = this.pellets.indexOf(grain);

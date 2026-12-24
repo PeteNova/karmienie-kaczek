@@ -15,8 +15,13 @@ const HAPPY_TIME = 0.9;
 /** Zbieranie z powierzchni: dziób leży na wodzie i przeczesuje ją na boki. */
 const SKIM_SPEED = 0.2; // m/s
 const UNDER = 0.32; // bliżej środka kaczki płatek jest pod piersią
-const SKIM_RATE = 45; // płatków na sekundę
-const SKIM_BITE = 0.11; // tyle wokół czubka dzioba połyka
+// Chwytanie to osobne kłapnięcia: otwarty dziób wciąga płatki z bliska, zamykając się, połyka je.
+const PECKS = 4.5; // kłapnięć na sekundę
+const SHUT = 0.65; // w tej części kłapnięcia dziób się zamyka
+const SUCK = 0.11; // m: z tej odległości od czubka płatek płynie do dzioba
+const SUCK_SPEED = 0.55; // m/s
+const GRAB = 0.055; // m: tyle wokół czubka łapie przy zamknięciu
+const MOUTHFUL = 8; // płatków na jedno kłapnięcie
 /** Od szyi cofniętej do wyciągniętej: odległość dzioba przed środkiem kaczki. */
 export const NECK = { near: 0.44, far: 0.68 };
 const NECK_SPEED = 0.45; // m/s
@@ -61,7 +66,11 @@ export class DuckBrain {
   side = 0;
   private morsel: Grain | null = null;
   private choose = 0; // za ile sekund następny płatek
-  private mouthful = 0; // ile płatków może teraz połknąć
+  private peck = 0; // 0..1: faza kłapnięcia
+  /** 0..1: jak szeroko dziób jest otwarty przy zbieraniu. */
+  gape = 0;
+  /** Gdzie widok naprawdę ma czubek dzioba i czy dotyka nim wody; bez widoku (testy) liczy się z szyi. */
+  bill: { x: number; z: number; wet: boolean } | null = null;
   private hungry = 0; // s od ostatniego kęsa przy zbieraniu
   noticeTime = 0.15;
   /** Ziarno przydzielone przez stado; samotna kaczka bierze najbliższe. */
@@ -159,7 +168,8 @@ export class DuckBrain {
         if (!this.watching && way === t && aligned && distance <= reach && this.food.landed) {
           // Tuż pod piersią dzioba płasko nie położy: tam dziobie.
           if (distance > UNDER && this.crowd(food, t) >= SKIM_CROWD) {
-            this.mouthful = this.hungry = this.choose = 0;
+            this.peck = this.hungry = this.choose = 0;
+            this.bill = null;
             this.reach = BILL_REACH;
             this.side = 0;
             this.morsel = null;
@@ -223,7 +233,6 @@ export class DuckBrain {
    */
   private skim(dt: number, food: Food): void {
     this.sweep = Math.sin(this.stateTime * Math.PI * 2 * SKIM_PACE);
-    this.mouthful = Math.min(3, this.mouthful + SKIM_RATE * dt);
     this.hungry += dt;
     const fx = Math.sin(this.heading);
     const fz = Math.cos(this.heading);
@@ -264,22 +273,38 @@ export class DuckBrain {
     this.reach += Math.max(-NECK_SPEED * dt, Math.min(NECK_SPEED * dt, wanted - this.reach));
     this.side += Math.max(-SIDE_SPEED * dt, Math.min(SIDE_SPEED * dt, aside - this.side));
 
-    const bx = this.position.x + fx * this.reach + fz * this.side;
-    const bz = this.position.z + fz * this.reach - fx * this.side;
-    for (let i = food.pellets.length - 1; i >= 0 && this.mouthful >= 1; i--) {
-      const p = food.pellets[i]!;
-      if (!p.landed || Math.hypot(p.target.x - bx, p.target.z - bz) >= SKIM_BITE) continue;
-      food.remove(p);
-      this.mouthful--;
-      this.eaten++;
-      this.hungry = 0;
-    }
+    this.bite(dt, food, this.bill ?? {
+      x: this.position.x + fx * this.reach + fz * this.side,
+      z: this.position.z + fz * this.reach - fx * this.side,
+      wet: true,
+    });
 
     // Reszta ciała.
     if (!morsel) { this.cruise = 0; return; }
     const aligned = this.turnTowards(morsel.target, 2.5);
     // W zasięgu szyi stoi i pracuje szyją; płynie dopiero po to, czego nie dosięga.
     this.cruise = along < NECK.near ? -BACK_SPEED : along > NECK.far ? (aligned ? SKIM_SPEED : 0.03) : 0.02;
+  }
+
+  private bite(dt: number, food: Food, at: { x: number; z: number; wet: boolean }): void {
+    const before = this.peck;
+    this.peck += PECKS * dt;
+    const snap = before < SHUT && this.peck >= SHUT;
+    this.peck %= 1;
+    this.gape = this.peck < SHUT ? Math.sin((Math.PI * this.peck) / SHUT) : 0;
+    if (!at.wet) return;
+    let taken = 0;
+    for (let i = food.pellets.length - 1; i >= 0; i--) {
+      const p = food.pellets[i]!;
+      if (!p.landed) continue;
+      const d = Math.hypot(p.target.x - at.x, p.target.z - at.z);
+      if (snap && d < GRAB && taken < MOUTHFUL) {
+        food.remove(p);
+        taken++;
+        this.eaten++;
+        this.hungry = 0;
+      } else if (this.gape > 0 && d < SUCK) food.tug(p, at, SUCK_SPEED * dt);
+    }
   }
 
   /** Przesunięcie z zewnątrz (rozpychanie w stadzie). */
