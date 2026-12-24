@@ -14,6 +14,7 @@ import { addDuckLights } from './scene/lights.ts';
 import { createPondWater } from './scene/pond-water.ts';
 import { loadScenery } from './scene/scenery.ts';
 import { BANK_CIRCLES } from './scene/bank.ts';
+import { loadTreeImage } from './scene/trees.ts';
 import { createStill, LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER } from './scene/still.ts';
 import { castSunShadows } from './scene/sunlight.ts';
 import { loadTerrain } from './scene/terrain.ts';
@@ -31,8 +32,8 @@ async function start(): Promise<void> {
   renderer.setClearColor(0x8fa3b0);
   document.body.prepend(renderer.domElement);
 
-  const [terrain, scenery, male, female] = await Promise.all([
-    loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.female),
+  const [terrain, scenery, male, female, tree] = await Promise.all([
+    loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.female), loadTreeImage(),
   ]);
   OBSTACLES.solid = [...scenery.solid, ...BANK_CIRCLES];
   OBSTACLES.twigs = scenery.twigs;
@@ -41,7 +42,7 @@ async function start(): Promise<void> {
   // Cienie i nieruchomy obraz powstają raz, zanim na wodzie pojawi się coś ruchomego.
   castSunShadows(renderer, scene);
   const still = createStill(renderer, scene);
-  const water = createPondWater(renderer, scene, still, scenery.rocks, scenery.waterline);
+  const water = createPondWater(renderer, scene, still, tree, scenery.rocks, scenery.waterline);
   const floating = await loadFloating((at) => water.ripple(at, 0.45));
   /** Krąg na tafli porusza też liście. */
   const ripple = (at: Point, strength: number) => {

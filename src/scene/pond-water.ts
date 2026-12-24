@@ -70,8 +70,8 @@ const PANORAMA = { u: 1.7, v: 1.7 };
  * Jesienne drzewa drugiego brzegu, narysowane raz do tekstury. W alfie jest to, ile przez nie widać
  * nieba: samo niebo z chmurami liczy woda co klatkę, bo chmury płyną.
  */
-function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): THREE.Texture {
-  const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType, samples: 4 });
+function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture, tree: THREE.Texture): THREE.Texture {
+  const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType });
   const material = new THREE.ShaderMaterial({
     uniforms: { uNoise: { value: clouds } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -116,24 +116,18 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
   const scene = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   quad.frustumCulled = false;
-  const trees = createTrees();
-  scene.add(quad);
-  // Drzewa widzi oko nad horyzontem z tym samym zakresem, co panorama: u = x / -z, v = y / -z.
-  const eye = new THREE.PerspectiveCamera();
-  eye.projectionMatrix.makePerspective(-PANORAMA.u, PANORAMA.u, PANORAMA.v, 0, 1, 400);
+  const trees = createTrees(tree, PANORAMA);
+  quad.renderOrder = -1;
+  scene.add(quad, trees);
   renderer.setRenderTarget(target);
   renderer.render(scene, new THREE.Camera());
-  // Bez czyszczenia: drzewa rosną na namalowanym tle.
-  const clear = renderer.autoClear;
-  renderer.autoClear = false;
-  renderer.clearDepth();
-  renderer.render(trees, eye);
-  renderer.autoClear = clear;
   renderer.setRenderTarget(null);
+  for (const o of trees.children as THREE.Mesh[]) {
+    o.geometry.dispose();
+    (o.material as THREE.Material).dispose();
+  }
   quad.geometry.dispose();
   material.dispose();
-  trees.geometry.dispose();
-  (trees.material as THREE.Material).dispose();
   return target.texture;
 }
 
@@ -155,7 +149,7 @@ export interface PondWater {
   surface(): { waves: THREE.Texture; wind: number };
 }
 
-export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still, rocks: readonly Rock[] = [], twigs: readonly Rock[] = []): PondWater {
+export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still, tree: THREE.Texture, rocks: readonly Rock[] = [], twigs: readonly Rock[] = []): PondWater {
   const waves = createWaves(renderer, [...rocks, ...twigs]);
   const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
@@ -186,7 +180,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     uSunken: { value: sunken.texture },
     uMirrorMatrix: { value: new THREE.Matrix4() },
     uReach: { value: 1 },
-    uPanorama: { value: createPanorama(renderer, clouds) },
+    uPanorama: { value: createPanorama(renderer, clouds, tree) },
     uClouds: { value: clouds },
     uWind: { value: 1 },
     uSlopes: { value: createSlopes() },

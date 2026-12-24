@@ -62,6 +62,9 @@ Wygenerowane na koncie Tripo autora gry ze zdjęć z `art/images/` (poza gitem).
 
 Skrzydła (`public/assets/wings.glb`) mają pióra ze zdjęć `female mallard_wings up.jpeg` i `… under.jpeg.jpeg`.
 
+Klon w odbiciu (`tree.webp`) to obraz wygenerowany przez użytkownika w Nano Banana
+(`art/images/tree.jpeg`), wycięty przez `scripts/cut_tree.py`.
+
 Liście klonu i dębu (`leaves.webp`) są wycięte ze zdjęcia wzorcowego `scene_2.jpeg`. Na wodę trafia
 `leaves_water.webp`: te same oraz osiem gatunków narysowanych przez `scripts/draw_leaves.py`.
 Warunki korzystania z modeli Tripo zależą od planu konta, a prawa do zdjęć od ich źródła:

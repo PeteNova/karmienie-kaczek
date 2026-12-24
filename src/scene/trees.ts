@@ -1,89 +1,50 @@
-// Liściaste drzewa drugiego brzegu jesienią: model budowany kodem (pień, konary, gałęzie, gałązki, resztka
-// liści), rysowany raz do panoramy, która odbija się w wodzie. Oko stoi w (0, 0, 0) i patrzy w -z.
+// Liściaste drzewa drugiego brzegu: jedno zdjęcie klonu (scripts/cut_tree.py) wstawione kilka razy do
+// panoramy, która odbija się w wodzie. Współrzędne jak w panoramie: u w bok, v w górę.
 import * as THREE from 'three';
 
-/** Miejsce pnia (x, z), wysokość drzewa i ziarno losowe. Im dalej, tym drzewo mniejsze i bledsze. */
+/** Środek pnia (u), wysokość (v), czy w lustrze i ile drzewo ginie w mgiełce. */
 const PLACES = [
-  [-25, -53, 28, 11], [24, -55, 32, 5],
+  [-1.2, 0.56, true, 0.35], [1.15, 0.5, false, 0.4], [-0.52, 0.74, false, 0.12], [0.5, 0.82, true, 0.08],
 ] as const;
 
-const BARK = new THREE.Color(0.16, 0.06, 0.015);
-const HAZE = new THREE.Color(0.36, 0.2, 0.15);
-const LEAVES = [new THREE.Color(0.75, 0.24, 0.008), new THREE.Color(0.9, 0.36, 0.012), new THREE.Color(0.55, 0.14, 0.01)];
-const UP = new THREE.Vector3(0, 1, 0);
+export async function loadTreeImage(): Promise<THREE.Texture> {
+  const texture = await new THREE.TextureLoader().loadAsync('assets/v2/tree.webp');
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
 
-export function createTrees(): THREE.Mesh {
-  const positions: number[] = [];
-  const colors: number[] = [];
-  let seed = 1;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const scatter = () => new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5);
-  const vertex = (p: THREE.Vector3, c: THREE.Color) => {
-    positions.push(p.x, p.y, p.z);
-    colors.push(c.r, c.g, c.b);
-  };
-
-  for (const [x, z, height, start] of PLACES) {
-    seed = start;
-    const haze = THREE.MathUtils.clamp((-z - 40) / 90, 0, 0.4);
-    const shade = BARK.clone().lerp(HAZE, haze);
-    const lit = shade.clone().multiplyScalar(1.7);
-    const tones = LEAVES.map((c) => c.clone().lerp(HAZE, haze * 0.8));
-
-    /** Kawałek gałęzi: pasek zwrócony do oka, z prawej jaśniejszy od słońca. */
-    const piece = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => {
-      const side = b.clone().sub(a).cross(a).normalize();
-      if (side.x < 0) side.negate();
-      const at = [a.clone().addScaledVector(side, -ra), a.clone().addScaledVector(side, ra),
-        b.clone().addScaledVector(side, rb), b.clone().addScaledVector(side, -rb)];
-      for (const i of [0, 1, 2, 0, 2, 3]) vertex(at[i]!, i === 1 || i === 2 ? lit : shade);
-    };
-    const leaf = (p: THREE.Vector3) => {
-      const tone = tones[Math.floor(random() * tones.length)]!;
-      const r = 0.26 + 0.2 * random();
-      // Kępka kilku liści wokół końca gałązki.
-      for (let n = 0; n < 5; n++) {
-        const at = p.clone().addScaledVector(scatter(), 2.6);
-        for (let i = 0; i < 3; i++) vertex(at.clone().addScaledVector(scatter(), r * 3), tone);
-      }
-    };
-    /** Gałąź w kilku załamanych odcinkach; boczne wyrastają po drodze, dwie na końcu. */
-    const branch = (from: THREE.Vector3, direction: THREE.Vector3, length: number, radius: number, level: number) => {
-      const way = direction.clone();
-      let at = from;
-      const steps = level > 1 ? 3 : 2;
-      for (let i = 0; i < steps; i++) {
-        way.addScaledVector(scatter(), 0.35).addScaledVector(UP, 0.09).normalize();
-        const next = at.clone().addScaledVector(way, length / steps);
-        const thin = (k: number) => Math.max(0.04, radius * (1 - (0.4 * k) / steps));
-        piece(at, next, thin(i), thin(i + 1));
-        at = next;
-        if (level > 0 && i < steps - 1) {
-          const out = way.clone().addScaledVector(scatter().normalize(), 1.1).normalize();
-          branch(at, out, length * 0.55, radius * 0.4, level - 1);
-        }
-      }
-      if (level === 0) {
-        if (random() < 0.34) leaf(at);
-        return;
-      }
-      for (const turn of [0.55, 0.85]) {
-        const out = way.clone().addScaledVector(scatter().normalize(), turn).normalize();
-        branch(at, out, length * (0.66 + 0.14 * random()), radius * 0.55, level - 1);
-      }
-    };
-    branch(new THREE.Vector3(x, 0, z), UP, height * 0.34, height * 0.021, 5);
+/** Prostokąty z drzewem; `range` to zakres panoramy. Alfa celu mówi, ile nieba zostaje widać. */
+export function createTrees(image: THREE.Texture, range: { u: number; v: number }): THREE.Group {
+  const { width, height } = image.image as { width: number; height: number };
+  const group = new THREE.Group();
+  for (const [u, tall, mirrored, haze] of PLACES) {
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uTree: { value: image }, uHaze: { value: haze }, uFlip: { value: mirrored ? 1 : 0 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = modelMatrix * vec4(position, 1.0); }',
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uTree;
+        uniform float uHaze, uFlip;
+        varying vec2 vUv;
+        void main() {
+          vec4 tree = texture2D(uTree, vec2(mix(vUv.x, 1.0 - vUv.x, uFlip), vUv.y));
+          gl_FragColor = vec4(mix(tree.rgb, vec3(0.27, 0.22, 0.22), uHaze) * tree.a, tree.a);
+        }`,
+      // Kolor nakłada się na tło, a alfa (widoczne niebo) maleje o krycie drzewa.
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+    });
+    const tree = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+    const wide = (tall * width) / height;
+    tree.scale.set(wide / range.u, (tall / range.v) * 2, 1);
+    tree.position.set(u / range.u, ((0.03 + tall / 2) / range.v) * 2 - 1, 0);
+    tree.frustumCulled = false;
+    group.add(tree);
   }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('tone', new THREE.Float32BufferAttribute(colors, 3));
-  const trees = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    vertexShader: 'attribute vec3 tone; varying vec3 vTone; void main() { vTone = tone; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-    // Alfa 0: drzewo zasłania niebo, które woda dokłada za panoramą.
-    fragmentShader: 'varying vec3 vTone; void main() { gl_FragColor = vec4(vTone, 0.0); }',
-    side: THREE.DoubleSide,
-  }));
-  trees.frustumCulled = false;
-  return trees;
+  return group;
 }
