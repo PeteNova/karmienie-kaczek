@@ -7,8 +7,8 @@ export const POND = { cx: 0, cz: -0.75, rx: 2.8, rz: 1.65 };
 
 /** Położenie kamery przed obrotem i punkt, wokół którego się obraca (używa ich też view.ts). */
 export const CAMERA = { y: 2, z: 3.5, pivot: -0.75 };
-/** Kadr (ustawia main.ts): obrót, pochylenie i tangens połowy kąta widzenia w poziomie. */
-export const VIEW = { yaw: 0, pitch: 0.506, tanHalf: 0.829 };
+/** Kadr (ustawia main.ts): obrót, pochylenie, tangens połowy kąta widzenia w poziomie i oko przed obrotem. */
+export const VIEW = { yaw: 0, pitch: 0.506, tanHalf: 0.829, y: CAMERA.y, z: CAMERA.z };
 /** Najbliższe i najdalsze miejsce karmienia (przed obrotem). */
 export const REACH = { near: 1.8, far: -10 };
 /** Przeszkody (ustawia main.ts): kamienie i kępy trawy oraz gałęzie. */
@@ -22,7 +22,7 @@ export function clampToView(p: Point, margin = 0.35): Point {
   const dz = p.z - CAMERA.pivot;
   // Układ kamery: liczymy tak, jakby nie była obrócona.
   const z = Math.min(REACH.near, Math.max(REACH.far, p.x * s + dz * c + CAMERA.pivot));
-  const depth = (CAMERA.z - z) * Math.cos(VIEW.pitch) + CAMERA.y * Math.sin(VIEW.pitch);
+  const depth = (VIEW.z - z) * Math.cos(VIEW.pitch) + VIEW.y * Math.sin(VIEW.pitch);
   const half = Math.max(0.3, depth * VIEW.tanHalf - margin);
   const x = Math.min(half, Math.max(-half, p.x * c - dz * s));
   const back = z - CAMERA.pivot;

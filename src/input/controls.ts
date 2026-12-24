@@ -7,8 +7,8 @@ export interface ControlsHost {
   active(): void;
   nearDucks(): Point;
   showTarget(place: Point | null): void;
-  /** Obrót widoku o tyle pikseli przeciągnięcia w poziomie. */
-  rotate(pixels: number): void;
+  /** Obrót widoku o tyle pikseli przeciągnięcia w poziomie i w pionie. */
+  rotate(across: number, down: number): void;
   /** Czy otwarte są ustawienia: wtedy klawisze nie karmią. */
   paused(): boolean;
 }
@@ -37,8 +37,8 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
   let targetIdle = 0;
   let penTime = -Infinity;
   // Prawy przycisk: przeciąganie obraca widok. Myszą karmi tylko lewy.
-  let turning: { x: number } | null = null;
-  const touches = new Map<number, number>();
+  let turning: { x: number; y: number } | null = null;
+  const touches = new Map<number, { x: number; y: number }>();
 
   /** Mocniej przyciśnięty rysik przechyla szybciej. */
   const strength = (e: PointerEvent) => (e.pointerType === 'pen' ? 0.7 + 0.6 * e.pressure : 1);
@@ -55,11 +55,11 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     if (isPalm(e) || host.paused()) return;
     if (e.pointerType === 'mouse' && e.button === 2) {
       cursor.follow(e.clientX, e.clientY);
-      turning = { x: e.clientX };
+      turning = { x: e.clientX, y: e.clientY };
       return;
     }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (e.pointerType === 'touch') touches.set(e.pointerId, e.clientX);
+    if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pointers.add(e.pointerId);
     lead = e.pointerId;
     host.active();
@@ -69,15 +69,15 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
   surface.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'pen') penTime = performance.now();
     if (turning && e.pointerType === 'mouse') {
-      host.rotate(e.clientX - turning.x);
-      turning.x = e.clientX;
+      host.rotate(e.clientX - turning.x, e.clientY - turning.y);
+      turning = { x: e.clientX, y: e.clientY };
     }
-    // Dwa palce przesuwane w bok też obracają widok.
+    // Dwa przesuwane palce też obracają widok.
     const before = touches.get(e.pointerId);
     if (before !== undefined) {
-      touches.set(e.pointerId, e.clientX);
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size === 2) {
-        host.rotate((e.clientX - before) / 2);
+        host.rotate((e.clientX - before.x) / 2, (e.clientY - before.y) / 2);
         return;
       }
     }
@@ -102,7 +102,10 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
   });
   surface.addEventListener('contextmenu', (e) => e.preventDefault());
   surface.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey && !host.paused()) host.rotate(-(e.deltaX || e.deltaY) * 0.6);
+    if (e.ctrlKey || host.paused()) return;
+    // Kółko obraca w bok, z Shiftem pochyla (przeglądarka zamienia wtedy oś kółka na poziomą).
+    if (e.shiftKey) host.rotate(0, -(e.deltaY || e.deltaX) * 0.6);
+    else host.rotate(-(e.deltaX || e.deltaY) * 0.6, 0);
   }, { passive: true });
 
   window.addEventListener('keydown', (e) => {

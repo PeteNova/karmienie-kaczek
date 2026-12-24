@@ -44,8 +44,8 @@ a głazy, gałęzie i pień plików z Tripo w `art/source/tripo/` (lista w [ASSE
 
 ## Obracanie widoku
 
-Przeciągnij prawym przyciskiem myszy (albo użyj kółka), na tablecie przesuń dwa palce w bok.
-Zakres to 25 stopni w każdą stronę.
+Przeciągnij prawym przyciskiem myszy, na tablecie przesuń dwa palce. W bok jest po 25 stopni
+w każdą stronę (także kółkiem), w pionie kamera zjeżdża o 8 stopni albo wjeżdża o 16 (także Shift + kółko).
 
 ## Płynność
 

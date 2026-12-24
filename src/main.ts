@@ -17,7 +17,7 @@ import { BANK_CIRCLES } from './scene/bank.ts';
 import { createStill, LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER } from './scene/still.ts';
 import { castSunShadows } from './scene/sunlight.ts';
 import { loadTerrain } from './scene/terrain.ts';
-import { frameCamera, MAX_YAW } from './scene/view.ts';
+import { frameCamera, MAX_TILT, MAX_YAW, MIN_TILT } from './scene/view.ts';
 import { PelletView } from './scene/pellets.ts';
 import { setupGuard } from './ui/guard.ts';
 import { setupParentPanel } from './ui/parent-panel.ts';
@@ -82,6 +82,7 @@ async function start(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);
   let yaw = 0;
+  let tilt = 0;
   let turned = false;
   let rest = 0; // ile jeszcze sekund do powrotu pełnej ostrości po obrocie
   const SETTLE = 0.3;
@@ -90,10 +91,12 @@ async function start(): Promise<void> {
   const framed = () => {
     VIEW.yaw = yaw;
     VIEW.pitch = -camera.rotation.x;
+    VIEW.y = camera.position.y;
+    VIEW.z = CAMERA.pivot + Math.hypot(camera.position.x, camera.position.z - CAMERA.pivot);
     VIEW.tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
     // Karmić można aż po dolną krawędź kadru: tu trafia w wodę promień tuż nad nią.
     const low = VIEW.pitch + Math.atan(0.97 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    REACH.near = THREE.MathUtils.clamp(CAMERA.z - CAMERA.y / Math.tan(low), 1.8, 2.5);
+    REACH.near = THREE.MathUtils.clamp(VIEW.z - VIEW.y / Math.tan(low), 1.8, 2.5);
   };
   const view = (shore = true) => {
     framed();
@@ -111,7 +114,7 @@ async function start(): Promise<void> {
     // Słaba karta nie nadąża z shaderem wody w pełnej rozdzielczości, więc tu się ją dobiera.
     sharpness();
     camera.aspect = innerWidth / innerHeight;
-    frameCamera(camera, camera.aspect, yaw);
+    frameCamera(camera, camera.aspect, yaw, tilt);
     // W węższym oknie staw do pływania jest węższy, żeby kaczki nie wychodziły poza kadr.
     POND.rx = Math.min(2.8, Math.max(2.2, (2.8 * camera.aspect) / 1.6));
     view();
@@ -165,11 +168,13 @@ async function start(): Promise<void> {
       showing = 0;
     },
     paused: () => panel.open(),
-    rotate: (pixels) => {
+    rotate: (across, down) => {
       // Przeciągnięcie przez całe okno to cały zakres; świat idzie za ręką.
-      const next = THREE.MathUtils.clamp(yaw - (pixels / innerWidth) * MAX_YAW * 2, -MAX_YAW, MAX_YAW);
-      turned ||= next !== yaw;
+      const next = THREE.MathUtils.clamp(yaw - (across / innerWidth) * MAX_YAW * 2, -MAX_YAW, MAX_YAW);
+      const lean = THREE.MathUtils.clamp(tilt + (down / innerHeight) * (MAX_TILT - MIN_TILT), MIN_TILT, MAX_TILT);
+      turned ||= next !== yaw || lean !== tilt;
       yaw = next;
+      tilt = lean;
     },
     nearDucks: () => {
       const duck = flock.ducks[Math.floor(Math.random() * flock.ducks.length)];
@@ -218,7 +223,7 @@ async function start(): Promise<void> {
         sharpness();
       }
       rest = SETTLE;
-      frameCamera(camera, camera.aspect, yaw);
+      frameCamera(camera, camera.aspect, yaw, tilt);
       view(frames % 4 === 0);
     } else if (rest > 0 && (rest -= dt) <= 0) {
       sharpness();

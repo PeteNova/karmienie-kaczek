@@ -18,15 +18,21 @@ const BELOW_HORIZON = THREE.MathUtils.degToRad(PITCH - FOV / 2);
 
 /** O tyle stopni w każdą stronę można obrócić widok wokół stawu. */
 export const MAX_YAW = THREE.MathUtils.degToRad(25);
+/** O tyle można pochylić widok: kamera jedzie niżej (kaczki bardziej z boku) albo wyżej (bardziej z góry). */
+export const MIN_TILT = THREE.MathUtils.degToRad(-8);
+export const MAX_TILT = THREE.MathUtils.degToRad(16);
 const PIVOT = new THREE.Vector3(0, 0, CAMERA.pivot);
 const UP = new THREE.Vector3(0, 1, 0);
+const RIGHT = new THREE.Vector3(1, 0, 0);
 
 /** Ustawia kąt i pochylenie. Górna krawędź kadru zostaje w miejscu, w pionie przybywa pierwszego planu. */
-export function frameCamera(camera: THREE.PerspectiveCamera, aspect: number, yaw = 0): void {
+export function frameCamera(camera: THREE.PerspectiveCamera, aspect: number, yaw = 0, tilt = 0): void {
   const half = Math.max(HALF, Math.atan(MIN_HALF_WIDTH / aspect), Math.min(MOST_HALF, Math.atan(FULL_HALF_WIDTH / aspect)));
   camera.aspect = aspect;
   camera.fov = THREE.MathUtils.radToDeg(half * 2);
-  camera.position.copy(EYE).sub(PIVOT).applyAxisAngle(UP, yaw).add(PIVOT);
-  camera.rotation.set(-(half + BELOW_HORIZON), yaw, 0, 'YXZ');
+  // Pochylenie to krążenie oka po łuku nad tym samym miejscem stawu, więc to miejsce nie ucieka z kadru.
+  camera.position.copy(EYE).sub(PIVOT).applyAxisAngle(RIGHT, -tilt).applyAxisAngle(UP, yaw).add(PIVOT);
+  // W dół kamera tylko zjeżdża, bez zadzierania: inaczej nad stawem wychodzi pusty pas nieba.
+  camera.rotation.set(-(half + BELOW_HORIZON + Math.max(0, tilt)), yaw, 0, 'YXZ');
   camera.updateProjectionMatrix();
 }

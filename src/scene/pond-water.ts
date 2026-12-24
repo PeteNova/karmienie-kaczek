@@ -1,7 +1,7 @@
 // Woda wersji 2: tafla na y = 0, przez którą widać zapamiętany obraz dna (załamanie, głębia barwy,
 // refleksy) i w której odbija się brzeg (rysowany raz lustrzaną kamerą) oraz jesienne drzewa i niebo.
 import * as THREE from 'three';
-import type { Point } from '../game/pond.ts';
+import { CAMERA, type Point } from '../game/pond.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
 import { LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER, type Still } from './still.ts';
@@ -225,6 +225,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     uLive: { value: live.texture },
     uSunken: { value: sunken.texture },
     uMirrorMatrix: { value: new THREE.Matrix4() },
+    uReach: { value: 1 },
     uPanorama: { value: createPanorama(renderer, clouds) },
     uClouds: { value: clouds },
     uWind: { value: 1 },
@@ -244,7 +245,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uWind;
+      uniform float uTime, uWind, uReach;
       uniform sampler2D uClouds;
       uniform sampler2D uColor, uMirror, uLive, uSunken, uPanorama, uSlopes, uCaustics, uWaves;
       uniform highp sampler2D uDepth;
@@ -364,8 +365,11 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         vec2 far = vec2(ray.x, ray.y) / max(-ray.z, 0.25);
         // Fale w pionie rozciągają odbicia w pasma.
         far += vec2(slope.x * 1.6 + slope.y * 0.8, slope.y * 2.4);
+        // Z niskiej kamery drzewa sięgają w wodzie dalej ku patrzącemu.
+        far.y *= uReach;
         vec4 trees = texture2D(uPanorama, vec2(far.x / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, far.y / ${PANORAMA.v.toFixed(1)}));
         vec3 mirrored = trees.rgb + skyAt(far.x, far.y) * trees.a;
+        vec3 skyOnly = mirrored;
         vec4 at = uMirrorMatrix * vec4(vWorld, 1.0);
         at.xy += vec2(slope.x * 0.3 + slope.y * 0.18, slope.y * 0.4) * at.w; // słabiej niż drzewa: to przedmioty tuż nad wodą
         vec4 shore = texture2DProj(uMirror, at);
@@ -394,10 +398,14 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float dim = warm * (1.0 - smoothstep(0.15, 0.6, dot(mirrored, vec3(0.3, 0.6, 0.1))));
         fresnel *= 1.0 - 0.4 * dim * uWind;
         color *= 1.0 + 0.9 * uWind * dim * smoothstep(3.0, 6.0, away);
-        fresnel = max(fresnel, max(shore.a * 0.75, duck.a * 0.6));
         // Przy samym brzegu tafla zanika.
         float edge = smoothstep(0.0, 0.035, deep);
-        color = mix(color, mirrored, fresnel * mix(0.35, 1.0, edge));
+        // Przedmiot odbija się mocniej niż niebo, ale tylko tam, gdzie naprawdę je zasłania: mieszanie już zmieszanych
+        // kolorów dawało na krawędzi odbicia niebieskawą obwódkę.
+        float filmed = mix(0.35, 1.0, edge);
+        vec3 composed = mix(color, skyOnly, fresnel * filmed);
+        composed = mix(composed, mix(color, shore.rgb / max(shore.a, 0.001), max(fresnel, 0.75) * filmed), shore.a);
+        color = mix(composed, mix(color, duck.rgb / max(duck.a, 0.001), max(fresnel, 0.6) * filmed), duck.a);
         // Miękki cień przy samym kadłubie: kaczka siedzi w wodzie, a nie wisi nad nią.
         for (int i = 0; i < DUCK_SLOTS; i++) {
           vec2 rel = vWorld.xz - uDucks[i].xy;
@@ -409,7 +417,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         color *= 1.0 + clamp(swell * 4.5 + wake.y * 1.6 + wake.x * 0.6, -0.24, 0.32) * edge;
         // Iskry słońca i cienka jasna obwódka wody przy kamieniach i brzegu.
         color += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-view, normal), uSun), 0.0), 600.0) * 2.0;
-        color += mirrored * (1.0 - smoothstep(0.0, 0.012, deep)) * smoothstep(0.0, 0.003, deep) * 0.18;
+        color += dot(mirrored, vec3(0.3, 0.6, 0.1)) * (1.0 - smoothstep(0.0, 0.012, deep)) * smoothstep(0.0, 0.003, deep) * 0.09;
 
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
@@ -427,6 +435,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       renderer.getDrawingBufferSize(uniforms.uSize.value);
       camera.updateMatrixWorld();
       uniforms.uViewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      // Im wyżej, tym krótsze odbicie robi się samo (patrzymy stromiej). Zjeżdżając w dół kamera się nie obraca,
+      // więc bez tego drzewa stałyby w miejscu.
+      uniforms.uReach.value = Math.min(1, (camera.position.y / CAMERA.y) ** 0.7);
       uniforms.uInverse.value.copy(uniforms.uViewProjection.value).invert();
       if (!shore) return;
 

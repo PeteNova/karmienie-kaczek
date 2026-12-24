@@ -1,4 +1,4 @@
-// Liście na stawie: pływające (przy brzegach, na otwartej wodzie tylko wyjątkowo) i co kilka sekund jeden
+// Liście na stawie: pływające (przy brzegach, na otwartej wodzie tylko wyjątkowo) i mniej więcej co sekundę jeden
 // spadający, który zostawia krąg, chwilę pływa i tonie.
 import * as THREE from 'three';
 import { Drift, type Swimmer } from '../game/drift.ts';
@@ -36,12 +36,23 @@ function onWater(px: number, py: number): [number, number] {
 }
 
 /** Liście w powietrzu i świeżo po upadku naraz. */
-const FALLING = 12;
+const FALLING = 28;
 /** Powyżej górnej krawędzi kadru, więc liść wlatuje w obraz, zamiast pojawiać się w powietrzu. */
 const START = 2.2;
 /** Sekundy pływania po upadku i tonięcia. */
 const AFLOAT = 14;
 const SINK = 4;
+
+/**
+ * Wielkość gatunków z pól 8-15 atlasu względem klonu i dębu (kolejność jak w scripts/draw_leaves.py):
+ * brzoza, lipa, buk, osika, wierzba, kasztanowiec, jarzębina, miłorząb.
+ */
+const SPECIES = [0.85, 1, 0.9, 0.85, 1.05, 1.4, 1.3, 0.95];
+const sizeOf = (tile: number) => (tile < 8 ? 1 : SPECIES[tile - 8]!);
+
+/** Pole atlasu z dwóch losowań: klony (0-2) najczęstsze, potem nowe gatunki, reszta to pozostałe ze zdjęcia. */
+const tileOf = (group: number, which: number) =>
+  group < 0.4 ? Math.floor(which * 3) : group < 0.55 ? 3 + Math.floor(which * 5) : 8 + Math.floor(which * 8);
 
 interface Falling {
   born: number;
@@ -59,7 +70,7 @@ interface Falling {
   order: number;
 }
 
-/** Lekko zwinięta kartka 1x1 z wycinkiem atlasu (4x2 pola) wybieranym na instancję. */
+/** Lekko zwinięta kartka 1x1 z wycinkiem atlasu (4x4 pola) wybieranym na instancję. */
 function leafGeometry(): THREE.BufferGeometry {
   const geometry = new THREE.PlaneGeometry(1, 1, 4, 4);
   geometry.rotateX(-Math.PI / 2);
@@ -82,7 +93,7 @@ export interface Floating {
 }
 
 export async function loadFloating(onLand: (at: Point) => void): Promise<Floating> {
-  const map = await new THREE.TextureLoader().loadAsync('/assets/v2/leaves.webp');
+  const map = await new THREE.TextureLoader().loadAsync('/assets/v2/leaves_water.webp');
   map.flipY = false;
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
@@ -105,9 +116,9 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       if (inRock > 0 && Math.abs(u - 330) < 270 * Math.sqrt(inRock)) { u = 330 + 270 * Math.sqrt(inRock) + 30 + ((n * 83) % 170); v += ((n * 59) % 130) - 90; }
       const [x, z] = onWater(u, v);
       places.set([x, z, random() * Math.PI * 2, random() * Math.PI * 2], n * 4);
-      // Klony (pola 0-2) są na zdjęciu częstsze od dębu; w głębi liście są trochę większe, żeby nie ginęły.
-      const tile = random() < 0.65 ? Math.floor(random() * 3) : 3 + Math.floor(random() * 5);
-      looks.set([(0.15 + 0.08 * random()) * (1 + Math.max(0, -z - 3) * 0.06), tile, 0.75 + 0.4 * random()], n * 3);
+      // W głębi liście są trochę większe, żeby nie ginęły.
+      const tile = tileOf(random(), random());
+      looks.set([(0.15 + 0.08 * random()) * sizeOf(tile) * (1 + Math.max(0, -z - 3) * 0.06), tile, 0.75 + 0.4 * random()], n * 3);
       n++;
     }
   }
@@ -184,10 +195,10 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
         vNormalW = nl;
         vWorld = p;
         float tile = aLook.y;
-        vUv2 = vec2((mod(tile, 4.0) + 0.02 + 0.96 * uv.x) / 4.0, (floor(tile / 4.0) + 0.02 + 0.96 * (1.0 - uv.y)) / 2.0);
+        vUv2 = vec2((mod(tile, 4.0) + 0.02 + 0.96 * uv.x) / 4.0, (floor(tile / 4.0) + 0.02 + 0.96 * (1.0 - uv.y)) / 4.0);
         vTone = aLook.z;
-        // Część liści jest mocniej czerwona.
-        vRed = step(5.1, aPlace.w) * 0.8 + 0.2 * step(3.6, aPlace.w);
+        // Część liści ze zdjęcia jest mocniej czerwona; narysowane gatunki mają własne barwy.
+        vRed = (step(5.1, aPlace.w) * 0.8 + 0.2 * step(3.6, aPlace.w)) * step(tile, 7.5);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
@@ -229,8 +240,8 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       z: stray ? between(-2.5, 0.5) : places[near + 1]! + between(-0.2, 0.2), turn: between(0, Math.PI * 2),
       order: 0, spin: between(-0.7, 0.7), way: between(0, Math.PI), swing: between(2.2, 3.4), reach: between(0.1, 0.24), speed: between(0.3, 0.45),
     };
-    const tile = Math.floor(random() * (random() < 0.7 ? 3 : 8));
-    looks.set([between(0.17, 0.24), tile, between(0.85, 1.15)], i * 3);
+    const tile = tileOf(random(), random());
+    looks.set([between(0.17, 0.24) * sizeOf(tile), tile, between(0.85, 1.15)], i * 3);
     radius[i] = looks[i * 3]! * 0.44;
     places[i * 4 + 3] = between(0, Math.PI * 2);
     aLook.needsUpdate = true;
@@ -315,7 +326,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     if (now >= next) {
       const slot = falling.indexOf(undefined);
       if (slot >= 0) spawn(slot, now);
-      next = now + between(1.2, 3.5);
+      next = now + between(0.4, 1.4);
     }
     // Lekki prąd z wiatrem, którego kierunek powoli krąży, więc skupiska nie odpływają na stałe.
     const way = now * 0.045;

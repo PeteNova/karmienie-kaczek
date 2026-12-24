@@ -62,7 +62,8 @@ Wygenerowane na koncie Tripo autora gry ze zdjęć z `art/images/` (poza gitem).
 
 Skrzydła (`public/assets/wings.glb`) mają pióra ze zdjęć `female mallard_wings up.jpeg` i `… under.jpeg.jpeg`.
 
-Spadające i pływające liście (`leaves.webp`) są wycięte ze zdjęcia wzorcowego `scene_2.jpeg`.
+Liście klonu i dębu (`leaves.webp`) są wycięte ze zdjęcia wzorcowego `scene_2.jpeg`. Na wodę trafia
+`leaves_water.webp`: te same oraz osiem gatunków narysowanych przez `scripts/draw_leaves.py`.
 Warunki korzystania z modeli Tripo zależą od planu konta, a prawa do zdjęć od ich źródła:
 jedno i drugie trzeba sprawdzić przed publicznym wydaniem.
 
