@@ -18,6 +18,32 @@ const FAR_SHORE = -1.5;
 /** Liczby na instancję: położenie 3, obrót 4, skala 3, kolor 3. */
 const STRIDE = 13;
 
+/** Kępa trawy między kamieniami w lewym dolnym rogu kadru: [model, x, z, wielkość, obrót]. */
+const CORNER_TUFTS = [
+  ['tuft_0', -1.6, 2.36, 0.42, 0.4], ['tuft_1', -1.52, 2.43, 0.36, 2.1], ['tuft_2', -1.67, 2.47, 0.34, 4.0],
+  ['tuft_low_0', -1.5, 2.34, 0.2, 1.2], ['tuft_low_1', -1.66, 2.34, 0.2, 5.1],
+] as const;
+/** Liście leżące przy tej kępie od początku gry. */
+const CORNER_LEAVES = [
+  ['leaf_0', -1.36, 2.45, 0.15, 0.7], ['leaf_3', -1.47, 2.56, 0.13, 2.6], ['leaf_5', -1.24, 2.57, 0.12, 4.4],
+  ['leaf_1', -1.4, 2.27, 0.11, 5.5], ['leaf_4', -1.72, 2.25, 0.13, 1.7], ['leaf_6', -1.17, 2.37, 0.1, 3.3],
+] as const;
+
+/** Dodatkowe instancje dla modelu o tej nazwie, ułożone jak wiersze z placement.json. */
+function corner(name: string): number[] {
+  const rows: number[] = [];
+  const put = (x: number, y: number, z: number, turn: number, size: number, tall: number, color: readonly number[]) =>
+    rows.push(x, y, z, 0, Math.sin(turn / 2), 0, Math.cos(turn / 2), size, tall, size, ...color);
+  for (const [model, x, z, size, turn] of CORNER_TUFTS) {
+    if (model === name) put(x, raised(x, z) - 0.025, z, turn, size, size * 0.85, [0.9, 0.74, 0.55]);
+  }
+  // Tuż nad taflą: leżą na wodzie i czubkach kamyków.
+  for (const [model, x, z, size, turn] of CORNER_LEAVES) {
+    if (model === name) put(x, 0.012, z, turn, size, size, [0.95, 0.86, 0.72]);
+  }
+  return rows;
+}
+
 const VERTEX_HEAD = /* glsl */ `
   varying vec3 vColor;
   varying vec3 vNormalW;
@@ -277,6 +303,7 @@ export async function loadScenery(): Promise<Scenery> {
       else if ((row[2]! < FAR_SHORE || sunk(row[0]!, row[2]!) > 0.5) && !/^(branch|log)/.test(source.name)) continue;
       rows.push(...row);
     }
+    rows.push(...corner(source.name));
     if (!rows.length) return;
     let material = source.name.startsWith('tuft') ? materials.grass : source.name.startsWith('leaf') ? leaf : materials.stone;
     const map = (source.material as THREE.MeshStandardMaterial).map;
