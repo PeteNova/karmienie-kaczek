@@ -1,12 +1,18 @@
 import { clampToPond, type Point } from './pond.ts';
 
 export const MAX_PELLETS = 60;
-export const FLIGHT_TIME = 0.45;
+export const GRAVITY = 9.81;
 const SINK_AFTER = 40;
+
+export interface Vec3 { x: number; y: number; z: number }
 
 export interface Pellet {
   target: Point;
-  from: { x: number; y: number; z: number };
+  from: Vec3;
+  /** Prędkość początkowa; razem z grawitacją wyznacza cały lot. */
+  velocity: Vec3;
+  /** Czas lotu do wody w sekundach. */
+  flight: number;
   age: number;
   landed: boolean;
 }
@@ -19,18 +25,32 @@ export class Food {
     this.random = random;
   }
 
-  /** Jedyna akcja gry: rzuć karmę na staw. */
-  throwFood(place: Point, amount: number, from?: Pellet['from']): void {
+  /**
+   * Jedyna akcja gry: rzuć karmę na staw. `hand` to prędkość ręki po wodzie: im gwałtowniejszy
+   * ruch, tym więcej ziarna wylatuje, leci dalej w tym kierunku i rozsypuje się szerzej.
+   */
+  throwFood(place: Point, amount: number, from?: Vec3, hand: Point = { x: 0, z: 0 }): void {
     const center = clampToPond(place);
-    const count = Math.max(1, Math.min(8, Math.round(amount)));
+    const speed = Math.min(5, Math.hypot(hand.x, hand.z));
+    const carry = speed > 0 ? speed / Math.hypot(hand.x, hand.z) : 0;
+    const count = Math.max(1, Math.min(8, Math.round(amount * (1 + 0.4 * speed))));
+    const start = from ?? { x: center.x * 0.4, y: 1.3, z: 3.2 };
     for (let i = 0; i < count; i++) {
-      const spread = i === 0 ? 0 : 0.18;
+      const spread = i === 0 && speed === 0 ? 0 : 0.16 + 0.11 * speed;
+      const angle = this.random() * Math.PI * 2;
+      const radius = spread * Math.sqrt(this.random());
+      // Szybka ręka także lekko podrzuca.
+      const up = speed * 0.3 * this.random() - 0.15;
+      const flight = (up + Math.sqrt(up * up + 2 * GRAVITY * start.y)) / GRAVITY;
+      const target = clampToPond({
+        x: center.x + Math.cos(angle) * radius + hand.x * carry * 0.22,
+        z: center.z + Math.sin(angle) * radius + hand.z * carry * 0.22,
+      });
       this.pellets.push({
-        target: clampToPond({
-          x: center.x + (this.random() - 0.5) * spread * 2,
-          z: center.z + (this.random() - 0.5) * spread * 2,
-        }),
-        from: from ?? { x: center.x * 0.4, y: 1.3, z: 3.2 },
+        target,
+        from: start,
+        velocity: { x: (target.x - start.x) / flight, y: up, z: (target.z - start.z) / flight },
+        flight,
         age: -i * 0.035,
         landed: false,
       });
@@ -41,7 +61,7 @@ export class Food {
   update(dt: number, onSplash: (p: Point) => void): void {
     for (const p of this.pellets) {
       p.age += dt;
-      if (!p.landed && p.age >= FLIGHT_TIME) {
+      if (!p.landed && p.age >= p.flight) {
         p.landed = true;
         onSplash(p.target);
       }

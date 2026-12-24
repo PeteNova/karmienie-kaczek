@@ -156,7 +156,6 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const mirror = new THREE.PerspectiveCamera();
-  mirror.layers.enableAll();
   const uniforms = {
     ...sunUniforms,
     uTime: { value: 0 },

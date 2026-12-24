@@ -9,7 +9,7 @@ import { POND, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
 import { DuckView } from './scene/duck.ts';
 import { loadFloating } from './scene/floating.ts';
-import { createBag } from './scene/bag.ts';
+import { createBucket } from './scene/bucket.ts';
 import { addDuckLights } from './scene/lights.ts';
 import { createPondWater } from './scene/pond-water.ts';
 import { loadScenery } from './scene/scenery.ts';
@@ -117,17 +117,17 @@ async function start(): Promise<void> {
     water.ripple(p, 0.55);
     sound.splash();
   };
-  const bag = createBag();
-  /** Ziarno wylatuje z woreczka: punkt w powietrzu widziany dokładnie w jego otworze. */
+  const bucket = createBucket(pick);
+  scene.add(bucket.root);
+  bucket.root.traverse((o) => {
+    o.layers.set(LIVE_LAYER);
+    o.layers.enable(MIRROR_LAYER);
+  });
   const pour = (place: Point, amount: number) => {
-    const spot = new THREE.Vector3(place.x, 0, place.z);
-    const distance = camera.position.distanceTo(spot);
-    const seen = spot.project(camera);
-    const mouth = bag.pour(((seen.x + 1) / 2) * innerWidth, ((1 - seen.y) / 2) * innerHeight);
-    raycaster.setFromCamera(new THREE.Vector2((mouth.x / innerWidth) * 2 - 1, 1 - (mouth.y / innerHeight) * 2), camera);
-    food.throwFood(place, amount, raycaster.ray.at(distance * 0.92, new THREE.Vector3()));
+    const { from, hand } = bucket.pour(place);
+    food.throwFood(place, amount, from, hand);
   };
-  const updateControls = setupControls(renderer.domElement, bag, {
+  const updateControls = setupControls(renderer.domElement, bucket, {
     throwFood: (place, amount) => {
       demo.touch();
       pour(place, amount);
@@ -157,7 +157,8 @@ async function start(): Promise<void> {
   const previous = flock.ducks.map((d) => d.state);
   renderer.setAnimationLoop((now) => {
     timer.update(now);
-    const dt = Math.min(0.05, timer.getDelta());
+    // Pierwsza klatka potrafi mieć czas sprzed utworzenia zegara, czyli ujemny krok.
+    const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.05);
     if (quality.update(timer.getDelta())) {
       applySettings();
       resize();
@@ -173,6 +174,8 @@ async function start(): Promise<void> {
     scenery.update(time);
     updateControls(dt);
     if (demo.update(dt) && settings.demo && !panel.open()) pour(demoPlace(), 2);
+    const spill = bucket.update(dt);
+    if (spill && !panel.open()) pour(spill, 1);
     food.update(dt, splash);
     flock.update(dt, food);
     flock.ducks.forEach((brain, i) => {
@@ -194,7 +197,6 @@ async function start(): Promise<void> {
     // Odbicie kaczek najwyżej co drugą klatkę: różnicy nie widać, a słaba karta zyskuje.
     if (frames % Math.max(2, quality.current.reflectionEvery) === 0) water.reflectDucks();
     still.render(camera);
-    if (!panel.open()) bag.render(renderer, dt);
     // Znacznik dla testu wersji produkcyjnej.
     if (frames === 10) document.documentElement.dataset.ready = '1';
   });

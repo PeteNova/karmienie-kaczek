@@ -144,3 +144,16 @@ test('grafika: dopasowanie do 60 kl./s, stały poziom i złe dane', () => {
   assert.equal(sanitize({ graphics: 'auto60' }).graphics, 'auto60');
   assert.equal(sanitize({ graphics: '9' }).graphics, DEFAULTS.graphics);
 });
+
+test('gwałtowniejszy ruch ręki wysypuje więcej ziarna na większej powierzchni', () => {
+  const pour = (speed: number) => {
+    let n = 0;
+    const food = new Food(() => (n = (n + 0.37) % 1));
+    food.throwFood({ x: 0, z: -0.8 }, 3, { x: 0.1, y: 0.6, z: -0.8 }, { x: speed, z: 0 });
+    const xs = food.pellets.map((p) => p.target.x), zs = food.pellets.map((p) => p.target.z);
+    return { count: food.pellets.length, width: Math.max(...xs) - Math.min(...xs) + Math.max(...zs) - Math.min(...zs) };
+  };
+  const calm = pour(0), hard = pour(4);
+  assert.ok(hard.count > calm.count, `${hard.count} > ${calm.count}`);
+  assert.ok(hard.width > calm.width * 2, `${hard.width} > ${calm.width}`);
+});

@@ -20,7 +20,7 @@ const ARROWS: Record<string, [number, number]> = {
 };
 const IGNORED = new Set(['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'ContextMenu']);
 
-/** Woreczek z ziarnem przy myszy. */
+/** Wiaderko z ziarnem przy myszy. */
 export interface Cursor {
   follow(x: number, y: number): void;
   release(): void;
@@ -67,7 +67,7 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
   };
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
-  // Mysz poza oknem: woreczek znika.
+  // Mysz poza oknem: wiaderko znika.
   document.documentElement.addEventListener('mouseleave', () => cursor.release());
   surface.addEventListener('contextmenu', (e) => e.preventDefault());
 
