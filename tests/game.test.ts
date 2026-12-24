@@ -9,7 +9,7 @@ import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { CAPACITY, Cup, holds, MAX_FLOW, spillAngle, TAP, TILT_MAX } from '../src/game/cup.ts';
 import { Food, MAX_GRAINS, MAX_SPLASHES } from '../src/game/food.ts';
 import { LAYER, restOn, spread } from '../src/game/spread.ts';
-import { aim, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW, type Point } from '../src/game/pond.ts';
+import { aim, BODY, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW, type Point } from '../src/game/pond.ts';
 
 /** Jedno ziarno puszczone z góry prosto na wskazane miejsce. */
 const drop = (food: Food, at: Point) => {
@@ -62,6 +62,36 @@ test('kaczka wydostaje się z kąta między kamieniami', () => {
   }
   OBSTACLES.solid = [];
   assert.equal(duck.eaten, 1, JSON.stringify(duck.position));
+});
+
+test('kaczka opływa gałąź, nie wchodząc w nią dziobem ani ogonem', () => {
+  // Gałąź w poprzek drogi, jak w scenie: rząd kółek co 0,3 m.
+  OBSTACLES.twigs = [-1.5, -1.2, -0.9, -0.6, -0.3, 0].map((z) => ({ x: 0, z, r: 0.18 }));
+  const food = new Food();
+  const duck = new DuckBrain({ x: -1.6, z: -0.7 });
+  duck.heading = Math.PI / 2;
+  drop(food, { x: 1.6, z: -0.7 });
+  let closest = Infinity;
+  for (let i = 0; i < 60 * 20 && !duck.eaten; i++) {
+    food.update(1 / 60, () => {});
+    duck.update(1 / 60, food);
+    for (const along of [0, BODY.ends, -BODY.ends]) {
+      const x = duck.position.x + Math.sin(duck.heading) * along;
+      const z = duck.position.z + Math.cos(duck.heading) * along;
+      for (const o of OBSTACLES.twigs) closest = Math.min(closest, Math.hypot(x - o.x, z - o.z) - o.r);
+    }
+  }
+  OBSTACLES.twigs = [];
+  assert.equal(duck.eaten, 1, JSON.stringify(duck.position));
+  assert.ok(closest > BODY.r - 0.03, `najbliżej ${closest}`);
+});
+
+test('karma przy krawędzi ekranu nie ląduje w gałęzi', () => {
+  const edge = clampToView({ x: -50, z: -2 });
+  OBSTACLES.twigs = [{ x: edge.x, z: edge.z, r: 0.18 }, { x: edge.x + 0.3, z: edge.z, r: 0.18 }];
+  const at = aim({ x: -50, z: -2 });
+  for (const o of OBSTACLES.twigs) assert.ok(Math.hypot(at.x - o.x, at.z - o.z) > 0.37, JSON.stringify(at));
+  OBSTACLES.twigs = [];
 });
 
 /** Tyle sekund wystarcza, żeby dopłynąć w naturalnym tempie i zjeść. */

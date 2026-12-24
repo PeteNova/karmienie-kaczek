@@ -62,7 +62,8 @@ prostuje, a pusty sam się napełnia. Krótkie kliknięcie wyrzuca parę płatk�
 płatki zbierają z powierzchni: celują w konkretny płatek całym ciałem, po dalszy wyciągają szyję i
 kładą dziób płasko na wodzie, po ten tuż przed piersią cofają szyję i sięgają dziobem z góry, szybko go
 otwierając. Modele nie mają szczęki, więc dolną połówkę dzioba wycina `src/scene/bill.ts` (linia
-dzioba każdej płci jest w `src/config/models.ts`). Karma nie spada na kamienie, trawę ani gałęzie.
+dzioba każdej płci jest w `src/config/models.ts`). Karma nie spada na kamienie, trawę ani gałęzie. Kaczki też przez nie nie przepływają:
+trzymają z dala dziób, tułów i ogon (`src/game/pond.ts`), a dalej płyną dookoła (`src/game/route.ts`).
 Stałe kubka są w `src/game/cup.ts`.
 
 ## Dla rodzica

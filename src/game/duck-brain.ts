@@ -2,6 +2,7 @@
 // Jedną kępkę dziobie; rozsypane płatki zbiera z powierzchni, płynąc powoli z dziobem na wodzie.
 import type { Food, Grain } from './food.ts';
 import { POND, swimmable, type Point } from './pond.ts';
+import { Route } from './route.ts';
 
 export type DuckState = 'swim' | 'curious' | 'notice' | 'approach' | 'eat' | 'skim' | 'happy';
 
@@ -70,8 +71,7 @@ export class DuckBrain {
   /** Ustawiane przez ciekawość: dokąd podpłynąć i na co patrzeć. */
   interest: { spot: Point; look: Point; speed: number } | null = null;
   private wander: Point;
-  private stuck = 0; // jak długo płynie bez postępu
-  private through = 0; // przez tyle sekund przepływa przez przeszkody, żeby wydostać się z kąta
+  private readonly route = new Route(); // droga dookoła kamieni i gałęzi
   private food: Grain | null = null;
   private readonly random: () => number;
 
@@ -109,14 +109,18 @@ export class DuckBrain {
     switch (this.state) {
       case 'swim': {
         if ((this.tipping -= dt) > 0) { this.cruise = 0; break; }
-        if (Math.hypot(this.wander.x - this.position.x, this.wander.z - this.position.z) < 0.25) {
+        let way = this.route.towards(this.position, this.wander);
+        if (!way || Math.hypot(this.wander.x - this.position.x, this.wander.z - this.position.z) < 0.25) {
           const a = this.random() * Math.PI * 2;
           const r = Math.sqrt(this.random()) * 0.6;
-          this.wander = { x: POND.cx + Math.cos(a) * POND.rx * r, z: POND.cz + Math.sin(a) * POND.rz * r };
+          // Cel odsunięty od przeszkód, żeby dało się do niego dopłynąć.
+          this.wander = swimmable({ x: POND.cx + Math.cos(a) * POND.rx * r, z: POND.cz + Math.sin(a) * POND.rz * r });
+          way = this.route.towards(this.position, this.wander) ?? this.wander;
         }
         // Z dalekiej wody wraca żwawiej, żeby nie zniknęła na długo.
         const away = Math.hypot((this.position.x - POND.cx) / POND.rx, (this.position.z - POND.cz) / POND.rz);
-        this.turnTowards(this.wander, 1.2);
+        // Przy omijaniu skręca żwawiej.
+        this.turnTowards(way, way === this.wander ? 1.2 : 3);
         this.cruise = Math.min(HURRY, STROLL + Math.max(0, away - 1) * 0.4);
         break;
       }
@@ -124,8 +128,9 @@ export class DuckBrain {
         const { spot, look, speed } = this.interest!;
         const distance = Math.hypot(spot.x - this.position.x, spot.z - this.position.z);
         // Dopłynęła: stoi i przygląda się. Rusza znów dopiero, gdy wiaderko wyraźnie się odsunie.
-        if (distance > (this.cruise > 0 ? 0.15 : 0.4)) {
-          this.turnTowards(spot, 2.5);
+        const way = distance > (this.cruise > 0 ? 0.15 : 0.4) ? this.route.towards(this.position, spot) : null;
+        if (way) {
+          this.turnTowards(way, 2.5);
           this.cruise = Math.min(speed, 0.1 + distance);
         } else {
           this.cruise = 0;
@@ -146,9 +151,12 @@ export class DuckBrain {
         if (!this.food) { this.set('swim'); break; }
         const t = this.food.target;
         const distance = Math.hypot(t.x - this.position.x, t.z - this.position.z);
-        const aligned = this.turnTowards(t, 5);
         const reach = this.watching ? WATCH_DISTANCE : BILL_REACH;
-        if (!this.watching && aligned && distance <= reach && this.food.landed) {
+        const way = distance <= reach ? t : this.route.towards(this.position, t, reach * 0.8);
+        // Bliżej się nie da (karma za przeszkodą): stoi i patrzy.
+        if (!way) { this.cruise = 0; this.turnTowards(t, 5); break; }
+        const aligned = this.turnTowards(way, 5);
+        if (!this.watching && way === t && aligned && distance <= reach && this.food.landed) {
           // Tuż pod piersią dzioba płasko nie położy: tam dziobie.
           if (distance > UNDER && this.crowd(food, t) >= SKIM_CROWD) {
             this.mouthful = this.hungry = this.choose = 0;
@@ -161,7 +169,7 @@ export class DuckBrain {
         }
         // Kaczka nie krąży wokół bliskiego ziarna: najpierw się obraca, potem płynie.
         // Przed celem zwalnia, żeby dopłynąć dziobem do ziarna, a nie przejechać po nim.
-        const left = distance - reach * 0.8;
+        const left = way === t ? distance - reach * 0.8 : distance;
         this.cruise = left > 0 && (aligned || distance > 0.6) ? Math.min(aligned ? HURRY : STROLL, 0.15 + left * 0.9) : 0;
         break;
       }
@@ -198,7 +206,9 @@ export class DuckBrain {
     this.spin += (this.wantedSpin - this.spin) * Math.min(1, TURN_EASE * dt);
     this.heading += this.spin * dt;
     this.speed += Math.max(-BRAKING * dt, Math.min(ACCELERATION * dt, this.cruise - this.speed));
-    if (this.speed !== 0) this.move(dt);
+    // Także w miejscu: obracając się, kaczka nie wsuwa dzioba ani ogona w gałąź.
+    const step = this.speed * dt;
+    this.position = swimmable({ x: this.position.x + Math.sin(this.heading) * step, z: this.position.z + Math.cos(this.heading) * step }, this.heading);
   }
 
   private crowd(food: Food, at: Point): number {
@@ -274,7 +284,7 @@ export class DuckBrain {
 
   /** Przesunięcie z zewnątrz (rozpychanie w stadzie). */
   shove(p: Point): void {
-    this.position = this.through > 0 ? p : swimmable(p);
+    this.position = swimmable(p, this.heading);
   }
 
   private turnTowards(target: Point, rate: number): boolean {
@@ -282,27 +292,5 @@ export class DuckBrain {
     const diff = Math.atan2(Math.sin(wanted - this.heading), Math.cos(wanted - this.heading));
     this.wantedSpin = Math.max(-MAX_TURN, Math.min(MAX_TURN, diff * Math.min(rate, TURN_EASE / 2)));
     return Math.abs(diff) < 0.5;
-  }
-
-  private move(dt: number): void {
-    const ahead = { x: Math.sin(this.heading), z: Math.cos(this.heading) };
-    const next = { x: this.position.x + ahead.x * this.speed * dt, z: this.position.z + ahead.z * this.speed * dt };
-    const clear = swimmable(next);
-    if (this.through > 0) {
-      // Kończy dopiero po wypłynięciu z przeszkody, inaczej wypchnęłaby ją skokiem.
-      const inside = Math.hypot(clear.x - next.x, clear.z - next.z) > 0.05;
-      this.through = inside ? Math.max(dt, this.through - dt) : this.through - dt;
-      this.position = next;
-      return;
-    }
-    // Cofanie to krótki ruch przy jedzeniu, nie utknięcie.
-    if (this.speed < 0) { this.position = clear; return; }
-    const made = (clear.x - this.position.x) * ahead.x + (clear.z - this.position.z) * ahead.z;
-    this.stuck = made < this.speed * dt * 0.4 ? this.stuck + dt : Math.max(0, this.stuck - dt * 0.5);
-    if (this.stuck > 0.8) {
-      this.stuck = 0;
-      this.through = 1.2;
-    }
-    this.position = clear;
   }
 }

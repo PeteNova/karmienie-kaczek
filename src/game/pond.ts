@@ -11,7 +11,7 @@ export const CAMERA = { y: 2, z: 3.5, pivot: -0.75 };
 export const VIEW = { yaw: 0, pitch: 0.506, tanHalf: 0.829 };
 /** Najbliższe i najdalsze miejsce karmienia (przed obrotem). */
 export const REACH = { near: 1.8, far: -10 };
-/** Przeszkody (ustawia main.ts): kamienie i kępy trawy oraz gałęzie, przez które kaczka przepłynie. */
+/** Przeszkody (ustawia main.ts): kamienie i kępy trawy oraz gałęzie. */
 export const OBSTACLES: { solid: Circle[]; twigs: Circle[] } = { solid: [], twigs: [] };
 
 /** Punkt przechodzi na najbliższą wodę widoczną na ekranie. */
@@ -29,8 +29,8 @@ export function clampToView(p: Point, margin = 0.35): Point {
   return { x: x * c + back * s, z: -x * s + back * c + CAMERA.pivot };
 }
 
-/** Wypycha punkt z przeszkód; `slide` > 0 przesuwa go też w bok, żeby płynący obszedł kamień. */
-export function keepOut(p: Point, circles: readonly Circle[], margin: number, slide = 0): Point {
+/** Wypycha punkt z przeszkód. */
+export function keepOut(p: Point, circles: readonly Circle[], margin: number): Point {
   let { x, z } = p;
   for (const o of circles) {
     const dx = x - o.x;
@@ -40,23 +40,58 @@ export function keepOut(p: Point, circles: readonly Circle[], margin: number, sl
     if (depth <= 0) continue;
     const nx = d > 0.001 ? dx / d : 1;
     const nz = d > 0.001 ? dz / d : 0;
-    x += nx * depth - nz * depth * slide;
-    z += nz * depth + nx * depth * slide;
+    x += nx * depth;
+    z += nz * depth;
   }
   return { x, z };
 }
 
+const within = (p: Point, circles: readonly Circle[], margin: number) =>
+  circles.some((o) => Math.hypot(p.x - o.x, p.z - o.z) < o.r + margin - 0.001);
+
 /** Miejsce, w które leci karma: widoczna woda, z dala od kamieni, trawy i gałęzi. */
 export function aim(p: Point): Point {
-  const free = keepOut(keepOut(clampToView(p), OBSTACLES.twigs, 0.2), OBSTACLES.solid, 0.3);
-  return clampToView(free);
+  const seen = clampToView(p);
+  // Pierwsze wolne miejsce na coraz szerszych kółkach. Samo wypchnięcie z gałęzi nie wystarcza:
+  // przy krawędzi ekranu przycięcie do widoku wsuwało karmę z powrotem w gałąź.
+  for (let ring = 0; ring <= 20; ring++) {
+    for (let k = 0; k < (ring ? 16 : 1); k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const near = { x: seen.x + Math.cos(a) * ring * 0.12, z: seen.z + Math.sin(a) * ring * 0.12 };
+      const free = clampToView(keepOut(keepOut(near, OBSTACLES.twigs, 0.2), OBSTACLES.solid, 0.3));
+      if (!within(free, OBSTACLES.twigs, 0.2) && !within(free, OBSTACLES.solid, 0.3)) return free;
+    }
+  }
+  return seen;
 }
 
-/** Gdzie może być kaczka. Nie zależy od kadru, więc obrót widoku nie przestawia stada. */
-export function swimmable(p: Point): Point {
-  const x = Math.min(14, Math.max(-14, p.x));
-  const z = Math.min(2.2, Math.max(REACH.far - 1, p.z));
-  return keepOut({ x, z }, OBSTACLES.solid, 0.25, 0.6);
+/** Kaczka to trzy kółka wzdłuż ciała: pierś z głową, tułów i ogon. */
+export const BODY = { ends: 0.27, r: 0.2 };
+
+/**
+ * Gdzie może być kaczka. Z `heading` pilnuje całego ciała, bez niego tylko punktu. Nie zależy od
+ * kadru, więc obrót widoku nie przestawia stada.
+ */
+export function swimmable(p: Point, heading?: number): Point {
+  let x = Math.min(14, Math.max(-14, p.x));
+  let z = Math.min(2.2, Math.max(REACH.far - 1, p.z));
+  const parts = heading === undefined ? [0] : [0, BODY.ends, -BODY.ends];
+  const fx = Math.sin(heading ?? 0);
+  const fz = Math.cos(heading ?? 0);
+  const margin = heading === undefined ? 0.3 : BODY.r;
+  // Zwykle nic jej nie dotyka i wystarcza jedno przejście.
+  for (let pass = 0, pushed = true; pass < 3 && pushed; pass++) {
+    pushed = false;
+    for (const along of parts) {
+      const part = { x: x + fx * along, z: z + fz * along };
+      const free = keepOut(keepOut(part, OBSTACLES.twigs, margin), OBSTACLES.solid, margin);
+      if (free.x === part.x && free.z === part.z) continue;
+      pushed = true;
+      x += free.x - part.x;
+      z += free.z - part.z;
+    }
+  }
+  return { x, z };
 }
 
 const smooth = (a: number, b: number, v: number) => {
