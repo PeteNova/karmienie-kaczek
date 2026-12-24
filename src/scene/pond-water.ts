@@ -64,9 +64,11 @@ function createCaustics(size = 256, cells = 7): THREE.DataTexture {
 /** Zakres panoramy: tangensy kierunku w bok (x / -z) i w górę (y / -z) odbitego promienia. */
 const PANORAMA = { u: 1.7, v: 1.7 };
 
-/** Niebo z chmurami i jesienne drzewa drugiego brzegu, narysowane raz do tekstury. */
-function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
-  const clouds = createCloudTexture(256);
+/**
+ * Jesienne drzewa drugiego brzegu, narysowane raz do tekstury. W alfie jest to, ile przez nie widać
+ * nieba: samo niebo z chmurami liczy woda co klatkę, bo chmury płyną.
+ */
+function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): THREE.Texture {
   const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType });
   const material = new THREE.ShaderMaterial({
     uniforms: { uNoise: { value: clouds } },
@@ -86,9 +88,8 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
       void main() {
         float u = (vUv.x * 2.0 - 1.0) * ${PANORAMA.u.toFixed(1)};
         float v = vUv.y * ${PANORAMA.v.toFixed(1)};
-        vec3 sky = mix(vec3(0.5, 0.63, 0.82), vec3(0.13, 0.24, 0.45), smoothstep(0.0, 0.9, v));
-        float cloud = smoothstep(0.46, 0.66, n(vec2(u * 0.5, v * 1.9) + 0.21) * 0.65 + n(vec2(u * 1.6, v * 5.0)) * 0.35);
-        vec3 color = mix(sky, vec3(0.82, 0.76, 0.68), cloud * 0.85);
+        vec3 color = vec3(0.0);
+        float open = 1.0;
         // Korony: szereg drzew różnej wielkości; dalsze i mniejsze odbijają się krócej. Środek otwarty na niebo.
         float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.6 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.45
           + (n(vec2(u * 13.0, v * 11.0) + 0.7) - 0.5) * 0.3;
@@ -121,15 +122,19 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
         // Jesienią korony są przerzedzone: między kępami liści widać niebo.
         float gaps = smoothstep(0.5, 0.62, n(vec2(u * 5.5, v * 4.2) + 0.83) * 0.65 + n(vec2(u * 15.0, v * 12.0) + 0.29) * 0.35);
         float holes = gaps * smoothstep(0.1, 0.3, v);
-        color = mix(color, foliage, crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes));
+        float cover = crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes);
+        color = mix(color, foliage, cover);
+        open *= 1.0 - cover;
         // Pnie i gałęzie: cienkie ciemne kreski.
         float bend = u + (n(vec2(u * 0.7, v * 0.9)) - 0.5) * 0.07;
         float trunk = smoothstep(0.66, 0.74, n(vec2(bend * 6.5, v * 0.16))) * (1.0 - smoothstep(0.55, 1.25, v)) * crown;
         color = mix(color, vec3(0.055, 0.035, 0.02), trunk * 0.65);
+        open *= 1.0 - trunk * 0.65;
         // Cienkie pnie i gałązki: w koronach i przy bokach, lekko krzywe.
         float lean = u + (n(vec2(u * 0.9, v * 2.3) + 0.31) - 0.5) * 0.09 + v * 0.05;
         float twig = smoothstep(0.69, 0.73, n(vec2(lean * 13.0, v * 0.35) + 0.55)) * (1.0 - smoothstep(0.35, 0.8, v)) * max(crown, smoothstep(0.55, 0.8, abs(u)));
         color = mix(color, vec3(0.07, 0.045, 0.022), twig * 0.75);
+        open *= 1.0 - twig * 0.75;
         // Wysokie pnie z konarami: pionowe kreski przez korony i niebo, które fale łamią w zygzaki.
         float wood = 0.0;
         for (int i = 0; i < 11; i++) {
@@ -151,10 +156,12 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
           }
         }
         color = mix(color, mix(vec3(0.11, 0.065, 0.03), vec3(0.3, 0.21, 0.13), smoothstep(0.45, 0.7, n(vec2(u * 3.0, v * 0.5) + 0.4))), wood * mix(0.6, 0.4, crown * (1.0 - holes)));
+        open *= 1.0 - wood * mix(0.6, 0.4, crown * (1.0 - holes));
         // Drugi brzeg tuż nad horyzontem: ciemny pas ziemi i suchych traw.
         float bank = 1.0 - smoothstep(0.045, 0.075, v - (n(vec2(u * 3.0, 0.5)) - 0.5) * 0.06 - (n(vec2(u * 21.0, 0.2)) - 0.5) * 0.02);
         color = mix(color, mix(vec3(0.045, 0.03, 0.014), vec3(0.2, 0.12, 0.035), smoothstep(0.4, 0.65, n(vec2(u * 11.0, v * 14.0)))), bank);
-        gl_FragColor = vec4(color, 1.0);
+        open *= 1.0 - bank;
+        gl_FragColor = vec4(color, open);
       }`,
   });
   const scene = new THREE.Scene();
@@ -166,7 +173,6 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
   renderer.setRenderTarget(null);
   quad.geometry.dispose();
   material.dispose();
-  clouds.dispose();
   return target.texture;
 }
 
@@ -193,6 +199,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
   const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const sunken = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const mirror = new THREE.PerspectiveCamera();
+  const clouds = createCloudTexture(256);
   const uniforms = {
     ...sunUniforms,
     uTime: { value: 0 },
@@ -205,7 +212,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     uLive: { value: live.texture },
     uSunken: { value: sunken.texture },
     uMirrorMatrix: { value: new THREE.Matrix4() },
-    uPanorama: { value: createPanorama(renderer) },
+    uPanorama: { value: createPanorama(renderer, clouds) },
+    uClouds: { value: clouds },
+    uWind: { value: 1 },
     uSlopes: { value: createSlopes() },
     uCaustics: { value: createCaustics() },
     uWaves: { value: waves.texture() },
@@ -222,7 +231,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
+      uniform float uTime, uWind;
+      uniform sampler2D uClouds;
       uniform sampler2D uColor, uMirror, uLive, uSunken, uPanorama, uSlopes, uCaustics, uWaves;
       uniform highp sampler2D uDepth;
       uniform vec2 uSize;
@@ -238,6 +248,15 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         return p.xyz / p.w;
       }
 
+      /** Niebo w kierunku panoramy (u w bok, v w górę); chmury płyną z wiatrem i powoli zmieniają kształt. */
+      vec3 skyAt(float u, float v) {
+        vec3 sky = mix(vec3(0.5, 0.63, 0.82), vec3(0.13, 0.24, 0.45), smoothstep(0.0, 0.9, v));
+        float cloud = smoothstep(0.46, 0.66,
+          texture2D(uClouds, vec2(u * 0.5 + uTime * 0.008, v * 1.9) + 0.21).r * 0.65
+          + texture2D(uClouds, vec2(u * 1.6 + uTime * 0.019, v * 5.0 - uTime * 0.006)).r * 0.35);
+        return mix(sky, vec3(0.82, 0.76, 0.68), cloud * 0.85);
+      }
+
       void main() {
         vec2 p = vWorld.xz;
         // Drobne, łagodne fale płynące w różne strony.
@@ -246,7 +265,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // W głębi drobne fale zlewają się w gładką taflę: bez tego odbicia drzew rwą się w ziarno.
         float reach = smoothstep(3.5, 9.0, length(cameraPosition - vWorld));
         // Przy brzegu tafla prawie gładka (porusza ją to, co pływa i spada), w głębi wzburzona.
-        slope *= mix(0.3, 0.55, reach);
+        slope *= mix(0.3, 0.55, reach) * mix(0.12, 1.0, uWind);
         // Wyraźne zmarszczki w poprzek widoku, jak na scene_2.jpeg: kilka ciągów fal o wygiętych grzbietach,
         // w nierównych płatach. Najkrótsze gasną w głębi, zanim zrobią się ziarnem.
         // Wygięcie grzbietów z gładkich sinusów: szum z tekstury łamał je w drobne oczka.
@@ -254,7 +273,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
                          sin(p.x * 1.7 - sin(p.y * 1.9) * 1.4 + 2.0) + 0.6 * sin(p.x * 3.3 + p.y * 1.3));
         float patchy = sin(p.x * 0.9 + p.y * 0.6 + uTime * 0.21) * sin(p.x * 0.5 - p.y * 1.2 - uTime * 0.17);
         float gust = (0.85 + 0.45 * patchy) * mix(0.06, 1.25, smoothstep(3.8, 6.0, length(cameraPosition - vWorld)))
-          * mix(1.0, 0.6, smoothstep(6.0, 13.0, length(cameraPosition - vWorld)));
+          * mix(1.0, 0.6, smoothstep(6.0, 13.0, length(cameraPosition - vWorld)))
+          * mix(0.05, 1.0, uWind);
         float away = length(cameraPosition - vWorld);
         // Pięć ciągów o różnych długościach i kierunkach; ostrzejsze grzbiety niż w sinusoidzie.
         const vec2 W1 = vec2(0.07, 0.998), W2 = vec2(-0.26, 0.966), W3 = vec2(0.45, 0.893), W4 = vec2(-0.62, 0.785), W5 = vec2(0.86, 0.51);
@@ -331,7 +351,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         vec2 far = vec2(ray.x, ray.y) / max(-ray.z, 0.25);
         // Fale w pionie rozciągają odbicia w pasma.
         far += vec2(slope.x * 1.6 + slope.y * 0.8, slope.y * 2.4);
-        vec3 mirrored = texture2D(uPanorama, vec2(far.x / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, far.y / ${PANORAMA.v.toFixed(1)})).rgb;
+        vec4 trees = texture2D(uPanorama, vec2(far.x / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, far.y / ${PANORAMA.v.toFixed(1)}));
+        vec3 mirrored = trees.rgb + skyAt(far.x, far.y) * trees.a;
         vec4 at = uMirrorMatrix * vec4(vWorld, 1.0);
         at.xy += vec2(slope.x * 0.3 + slope.y * 0.18, slope.y * 0.4) * at.w; // słabiej niż drzewa: to przedmioty tuż nad wodą
         vec4 shore = texture2DProj(uMirror, at);
@@ -346,11 +367,11 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float fresnel = clamp(0.015 + 1.75 * pow(grazing, 3.4), 0.0, 0.85);
         // W ciepłym, ciemnym odbiciu koron mniej razi tafla niż w jasnym niebie, więc dno przebija wyraźniej.
         float warm = clamp((mirrored.r - mirrored.b) / (mirrored.r + mirrored.b + 0.001) * 1.6, 0.0, 1.0);
-        fresnel *= 1.0 - 0.42 * warm;
+        fresnel *= 1.0 - 0.42 * warm * uWind;
         // Ciemne korony prawie nie przesłaniają dna: kamienie widać w nich także w głębi, jak na scene_2.jpeg.
         float dim = warm * (1.0 - smoothstep(0.15, 0.6, dot(mirrored, vec3(0.3, 0.6, 0.1))));
-        fresnel *= 1.0 - 0.4 * dim;
-        color *= 1.0 + 0.9 * dim * smoothstep(3.0, 6.0, away);
+        fresnel *= 1.0 - 0.4 * dim * uWind;
+        color *= 1.0 + 0.9 * uWind * dim * smoothstep(3.0, 6.0, away);
         fresnel = max(fresnel, max(shore.a * 0.75, duck.a * 0.6));
         // Przy samym brzegu tafla zanika.
         float edge = smoothstep(0.0, 0.035, deep);
@@ -457,6 +478,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     },
     update(time) {
       uniforms.uTime.value = time;
+      // Wiatr faluje: co kilkadziesiąt sekund cichnie i woda robi się prawie lustrem.
+      const gusts = Math.sin((time * Math.PI * 2) / 70) + 0.35 * Math.sin((time * Math.PI * 2) / 29);
+      uniforms.uWind.value = THREE.MathUtils.smoothstep(gusts, -0.45, 0.35);
       waves.update(time);
       uniforms.uWaves.value = waves.texture();
     },

@@ -184,7 +184,8 @@ export class DuckView {
         this.play(IDLE[Math.floor(Math.random() * IDLE.length)], 0.3);
       }
     }
-    this.actions.swim.timeScale = Math.min(2.8, 1 + brain.speed * 1.5);
+    // Szybkie odtwarzanie kołysało kadłubem na boki; tempo płynięcia widać po nogach.
+    this.actions.swim.timeScale = Math.min(1.3, 1 + brain.speed * 0.25);
     this.mixer.update(dt);
     this.kicks.length = 0;
     this.paddle(brain.speed, dt);

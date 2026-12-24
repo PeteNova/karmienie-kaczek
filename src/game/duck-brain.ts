@@ -9,6 +9,7 @@ const BILL_REACH = 0.56;
 const WATCH_DISTANCE = 1.35;
 const EAT_TIME = 0.6;
 const HAPPY_TIME = 0.9;
+const MAX_TURN = 3.5; // rad/s
 
 export class DuckBrain {
   state: DuckState = 'swim';
@@ -16,6 +17,8 @@ export class DuckBrain {
   position: Point;
   heading = 0.6; // obrót wokół Y; 0 = przodem do kamery (+Z)
   speed = 0;
+  /** Płynne schodzenie innym z drogi (liczy stado). */
+  readonly drift = { x: 0, z: 0 };
   eaten = 0;
   noticeTime = 0.15;
   /** Ziarno przydzielone przez stado; samotna kaczka bierze najbliższe. */
@@ -137,7 +140,8 @@ export class DuckBrain {
   private turnTowards(target: Point, dt: number, rate: number): boolean {
     const wanted = Math.atan2(target.x - this.position.x, target.z - this.position.z);
     const diff = Math.atan2(Math.sin(wanted - this.heading), Math.cos(wanted - this.heading));
-    this.heading += diff * Math.min(1, rate * dt);
+    const step = diff * Math.min(1, rate * dt);
+    this.heading += Math.max(-MAX_TURN * dt, Math.min(MAX_TURN * dt, step));
     return Math.abs(diff) < 0.5;
   }
 
