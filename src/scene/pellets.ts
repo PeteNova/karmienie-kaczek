@@ -1,11 +1,12 @@
-import { CAMERA, VIEW } from '../game/pond.ts';
+// Płatki owsiane w locie i na wodzie: jedna instancjonowana siatka. Cały ruch (lot, plusk, kołysanie)
+// liczy shader z danych zapisanych raz, przy wysypaniu, więc procesor nie rusza pływających płatków.
 import * as THREE from 'three';
-import { GRAVITY, MAX_PELLETS, type Food } from '../game/food.ts';
+import { GRAVITY, MAX_GRAINS, type Food } from '../game/food.ts';
+import { CAMERA, VIEW } from '../game/pond.ts';
+import { WAVE_AREA } from './waves.ts';
 
-// Płatki owsiane: płaskie, postrzępione, jasne, z ciemniejszą bruzdką wzdłuż.
 export const FLAKE_COLORS = [0xe6d3a8, 0xdcc28e, 0xf0e3c2, 0xcfae76, 0xe9d8b0];
 export const FLAKE_SIZE = 0.021; // połowa długości płatka
-const PER_PORTION = 16;
 
 /** Płatek o połowie długości 1, leżący płasko; lekko wywinięty i nierówny na brzegu. */
 export function flake(): THREE.BufferGeometry {
@@ -34,46 +35,97 @@ export function flakeMaterial(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
 }
 
-/** Każda porcja to garść płatków: w locie rozchodzą się od siebie i trzepoczą. */
+const PARS = /* glsl */ `
+  attribute vec4 aStart; // skąd (xyz), kiedy
+  attribute vec4 aFall;  // prędkość (xyz), czas lotu (ujemny = brak płatka)
+  attribute vec4 aLand;  // odpłynięcie (xz), rozmiar, los
+  uniform float uTime;
+  uniform sampler2D uWaves;
+`;
+
 export class PelletView {
   readonly mesh: THREE.InstancedMesh;
-  private readonly dummy = new THREE.Object3D();
+  private readonly start = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GRAINS * 4), 4);
+  private readonly fall = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GRAINS * 4).fill(-1), 4);
+  private readonly land = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GRAINS * 4), 4);
+  private readonly time = { value: 0 };
+  private readonly waves = { value: new THREE.Texture() };
+  private seen = 0;
 
   constructor() {
-    const total = MAX_PELLETS * PER_PORTION;
-    this.mesh = new THREE.InstancedMesh(flake(), flakeMaterial(), total);
+    const geometry = flake();
+    geometry.setAttribute('aStart', this.start);
+    geometry.setAttribute('aFall', this.fall);
+    geometry.setAttribute('aLand', this.land);
+    const material = flakeMaterial();
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.time;
+      shader.uniforms.uWaves = this.waves;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${PARS}`)
+        .replace('#include <beginnormal_vertex>', /* glsl */ `
+          #include <beginnormal_vertex>
+          float age = uTime - aStart.w;
+          float flown = clamp(age, 0.0, aFall.w);
+          float wet = age - aFall.w; // ujemne w locie
+          // W locie płatek koziołkuje, na wodzie leży prawie płasko.
+          float yaw = aLand.w * 6.283 + flown * 7.0;
+          float tip = wet < 0.0 ? aLand.w * 9.0 + flown * 14.0 : 0.12 * sin(aLand.w * 40.0);
+          mat3 turn = mat3(cos(yaw), 0.0, -sin(yaw), 0.0, 1.0, 0.0, sin(yaw), 0.0, cos(yaw))
+            * mat3(1.0, 0.0, 0.0, 0.0, cos(tip), sin(tip), 0.0, -sin(tip), cos(tip));
+          objectNormal = turn * objectNormal;
+        `)
+        .replace('#include <begin_vertex>', /* glsl */ `
+          #include <begin_vertex>
+          vec3 centre = aStart.xyz + aFall.xyz * flown;
+          centre.y -= ${(GRAVITY / 2).toFixed(3)} * flown * flown;
+          if (wet >= 0.0) {
+            centre.xz += aLand.xy * (1.0 - exp(-2.5 * wet));
+            float rise = texture2D(uWaves, (centre.xz - vec2(${WAVE_AREA.x.toFixed(1)}, ${WAVE_AREA.z.toFixed(1)}))
+              / vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)})).r * 1.8;
+            // Plusk: płatek na moment nurkuje i wyskakuje, potem kołysze się na fali.
+            centre.y = 0.004 + 0.007 * aLand.w + max(rise, -0.004) - 0.025 * sin(min(wet * 14.0, 6.283)) * exp(-wet * 6.0)
+              + 0.002 * sin(uTime * 2.0 + aLand.w * 30.0);
+          }
+          float size = aFall.w < 0.0 || age < 0.0 ? 0.0 : aLand.z;
+          transformed = turn * (transformed * size) + centre;
+        `);
+    };
+    this.mesh = new THREE.InstancedMesh(geometry, material, MAX_GRAINS);
     const color = new THREE.Color();
-    for (let i = 0; i < total; i++) this.mesh.setColorAt(i, color.setHex(FLAKE_COLORS[i % FLAKE_COLORS.length]));
-    this.mesh.count = 0; // bez karmy nic nie rysujemy
+    for (let i = 0; i < MAX_GRAINS; i++) this.mesh.setColorAt(i, color.setHex(FLAKE_COLORS[i % FLAKE_COLORS.length]!));
+    // Do pierwszej karmy jeden niewidoczny płatek: shader powstaje przy wczytywaniu, a nie przy pierwszym
+    // sypaniu (to były 2 s zacięcia). Potem bez karmy nic nie rysujemy.
+    this.mesh.count = 1;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
   }
 
-  update(food: Food, time: number): void {
-    let n = 0;
+  update(food: Food, waves: THREE.Texture): void {
+    this.time.value = food.time;
+    this.waves.value = waves;
+    if (food.version === this.seen) return;
+    this.seen = food.version;
     // Kamera po obrocie; dalsze płatki są większe, żeby dziecko widziało, gdzie poleciały.
     const reach = CAMERA.z - CAMERA.pivot;
     const eyeX = Math.sin(VIEW.yaw) * reach;
     const eyeZ = CAMERA.pivot + Math.cos(VIEW.yaw) * reach;
-    food.pellets.forEach((p, i) => {
-      const far = Math.min(2.6, Math.max(1, Math.hypot(p.target.x - eyeX, p.target.z - eyeZ) / 4.5));
-      for (let g = 0; g < PER_PORTION; g++) {
-        const t = Math.min(p.flight, Math.max(0, p.age - g * 0.008));
-        const k = t / p.flight;
-        const landed = k >= 1;
-        // Płatki porcji leżą w nieregularnej kępce (złoty kąt).
-        const angle = g * 2.4 + i;
-        const radius = 0.078 * far * Math.sqrt((g + 0.5) / PER_PORTION) * (0.25 + 0.75 * k);
-        const flutter = landed ? 0 : Math.sin(t * 22 + g * 1.7) * 0.02 * Math.sin(k * Math.PI);
-        const y = landed ? 0.004 + Math.sin(time * 2 + i + g) * 0.002 : p.from.y + p.velocity.y * t - (GRAVITY * t * t) / 2;
-        this.dummy.position.set(p.from.x + p.velocity.x * t + Math.cos(angle) * radius + flutter, y, p.from.z + p.velocity.z * t + Math.sin(angle) * radius);
-        this.dummy.rotation.set(landed ? Math.sin(g * 5) * 0.12 : g + t * 16, angle * 3, landed ? 0 : i + t * 9);
-        this.dummy.scale.setScalar(t > 0 ? FLAKE_SIZE * far * (0.8 + 0.35 * ((g * 7) % 5) / 4) : 0);
-        this.dummy.updateMatrix();
-        this.mesh.setMatrixAt(n++, this.dummy.matrix);
+    let used = 0;
+    for (const p of food.slots) {
+      if (p.alive) used = p.slot + 1;
+      if (!food.changed[p.slot]) continue;
+      food.changed[p.slot] = 0;
+      if (!p.alive) {
+        this.fall.setW(p.slot, -1);
+        continue;
       }
-    });
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
+      const far = Math.min(2.6, Math.max(1, Math.hypot(p.target.x - eyeX, p.target.z - eyeZ) / 4.5));
+      const seed = (p.slot * 0.618) % 1;
+      this.start.setXYZW(p.slot, p.from.x, p.from.y, p.from.z, p.born);
+      this.fall.setXYZW(p.slot, p.velocity.x, p.velocity.y, p.velocity.z, p.flight);
+      this.land.setXYZW(p.slot, p.splay.x, p.splay.z, FLAKE_SIZE * far * (0.8 + 0.35 * ((p.slot * 7) % 5) / 4), seed);
+    }
+    this.mesh.count = used;
+    this.start.needsUpdate = this.fall.needsUpdate = this.land.needsUpdate = true;
   }
 }

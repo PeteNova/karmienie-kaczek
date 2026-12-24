@@ -1,10 +1,10 @@
-// Dotyk, rysik, mysz i klawiatura kończą się tym samym: throwFood(miejsce, ilość).
+// Dotyk, rysik, mysz i klawiatura kończą się tym samym: kubek nad wodą, przytrzymany, coraz mocniej się
+// przechyla; puszczony prostuje się.
 import { aim, type Point } from '../game/pond.ts';
 
 export interface ControlsHost {
-  throwFood(place: Point, amount: number): void;
-  /** Punkt na wodzie pod wskazanym miejscem ekranu. */
-  pick(clientX: number, clientY: number): Point;
+  /** Ktoś właśnie karmi (wyłącza pokaz). */
+  active(): void;
   nearDucks(): Point;
   showTarget(place: Point | null): void;
   /** Obrót widoku o tyle pikseli przeciągnięcia w poziomie. */
@@ -13,24 +13,25 @@ export interface ControlsHost {
   paused(): boolean;
 }
 
-const SPRINKLE_PIXELS = 36;
-const SPRINKLE_MS = 110;
-const KEY_REPEAT_MS = 350;
 const PALM_SIZE = 90;
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 };
 const IGNORED = new Set(['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'ContextMenu']);
 
-/** Wiaderko z ziarnem przy myszy. */
+/** Kubek z karmą. */
 export interface Cursor {
-  follow(x: number, y: number): void;
+  follow(x: number, y: number, fresh?: boolean): void;
+  place(at: Point): void;
   release(): void;
+  press(strength: number): void;
+  lift(): void;
 }
 
 export function setupControls(surface: HTMLElement, cursor: Cursor, host: ControlsHost): (dt: number) => void {
-  const pointers = new Map<number, { x: number; y: number; time: number }>();
-  const held = new Map<string, number>();
+  const pointers = new Set<number>(); // wciśnięte; kubek idzie za ostatnim
+  let lead = -1;
+  const held = new Set<string>();
   const arrows = new Set<string>();
   let target: Point | null = null;
   let targetIdle = 0;
@@ -39,36 +40,37 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
   let turning: { x: number } | null = null;
   const touches = new Map<number, number>();
 
-  const amountFor = (e: PointerEvent) => (e.pointerType === 'pen' ? 1 + Math.round(e.pressure * 6) : 3);
+  /** Mocniej przyciśnięty rysik przechyla szybciej. */
+  const strength = (e: PointerEvent) => (e.pointerType === 'pen' ? 0.7 + 0.6 * e.pressure : 1);
   const isPalm = (e: PointerEvent) =>
     e.pointerType === 'touch' && (e.width > PALM_SIZE || e.height > PALM_SIZE || performance.now() - penTime < 500);
-
-  const moveHand = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') cursor.follow(e.clientX, e.clientY);
-    else cursor.release();
+  /** Nic już nie jest wciśnięte: kubek się prostuje. */
+  const letGo = () => {
+    if (!pointers.size && !held.size) cursor.lift();
   };
 
   surface.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    moveHand(e);
     if (e.pointerType === 'pen') penTime = performance.now();
     if (isPalm(e) || host.paused()) return;
     if (e.pointerType === 'mouse' && e.button === 2) {
+      cursor.follow(e.clientX, e.clientY);
       turning = { x: e.clientX };
       return;
     }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (e.pointerType === 'touch') touches.set(e.pointerId, e.clientX);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, time: performance.now() });
-    host.throwFood(host.pick(e.clientX, e.clientY), amountFor(e));
+    pointers.add(e.pointerId);
+    lead = e.pointerId;
+    host.active();
+    cursor.follow(e.clientX, e.clientY, e.pointerType !== 'mouse');
+    cursor.press(strength(e));
   });
   surface.addEventListener('pointermove', (e) => {
-    moveHand(e);
     if (e.pointerType === 'pen') penTime = performance.now();
     if (turning && e.pointerType === 'mouse') {
       host.rotate(e.clientX - turning.x);
       turning.x = e.clientX;
-      return;
     }
     // Dwa palce przesuwane w bok też obracają widok.
     const before = touches.get(e.pointerId);
@@ -79,41 +81,35 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
         return;
       }
     }
-    const last = pointers.get(e.pointerId);
-    if (!last) return;
-    const now = performance.now();
-    if (now - last.time < SPRINKLE_MS || Math.hypot(e.clientX - last.x, e.clientY - last.y) < SPRINKLE_PIXELS) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, time: now });
-    host.throwFood(host.pick(e.clientX, e.clientY), Math.min(2, amountFor(e)));
+    // Mysz prowadzi kubek także bez wciśniętego przycisku; palec i rysik tylko dotykając.
+    if (pointers.size ? e.pointerId !== lead : e.pointerType !== 'mouse') return;
+    cursor.follow(e.clientX, e.clientY);
+    if (pointers.size && e.pointerType === 'pen') cursor.press(strength(e));
   });
   const release = (e: PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button === 2) turning = null;
-    pointers.delete(e.pointerId);
     touches.delete(e.pointerId);
+    if (!pointers.delete(e.pointerId)) return;
+    if (lead === e.pointerId) lead = pointers.values().next().value ?? -1;
+    letGo();
+    if (e.pointerType !== 'mouse' && !pointers.size) cursor.release();
   };
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
-  // Mysz poza oknem: wiaderko znika.
-  document.documentElement.addEventListener('mouseleave', () => cursor.release());
+  // Mysz poza oknem: kubek znika (chyba że ktoś go trzyma).
+  document.documentElement.addEventListener('mouseleave', () => {
+    if (!pointers.size) cursor.release();
+  });
   surface.addEventListener('contextmenu', (e) => e.preventDefault());
   surface.addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !host.paused()) host.rotate(-(e.deltaX || e.deltaY) * 0.6);
   }, { passive: true });
 
-  const act = (code: string) => {
-    if (code === 'Space' && target) {
-      host.throwFood(target, 3);
-      targetIdle = 0;
-    } else {
-      host.throwFood(host.nearDucks(), 3);
-    }
-  };
-
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || IGNORED.has(e.key) || /^F\d+$/.test(e.key)) return;
     if (host.paused()) return;
     e.preventDefault();
-    cursor.release();
+    if (!pointers.size) cursor.release();
     if (e.code in ARROWS) {
       if (!target) target = aim(host.nearDucks());
       arrows.add(e.code);
@@ -123,35 +119,40 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     }
     const code = e.code || e.key;
     if (e.repeat || held.has(code)) return;
-    held.set(code, performance.now());
-    act(code);
+    held.add(code);
+    host.active();
+    if (pointers.size) return;
+    // Spacja sypie w znacznik, inne klawisze przy którejś kaczce.
+    cursor.place(code === 'Space' && target ? target : host.nearDucks());
+    cursor.press(1);
   });
   window.addEventListener('keyup', (e) => {
     arrows.delete(e.code);
-    held.delete(e.code || e.key);
+    if (held.delete(e.code || e.key)) letGo();
   });
-  window.addEventListener('blur', () => {
+  const forget = () => {
     arrows.clear();
     held.clear();
     pointers.clear();
     touches.clear();
     turning = null;
-  });
+    cursor.lift();
+    cursor.release();
+  };
+  window.addEventListener('blur', forget);
 
-  // Przytrzymany klawisz sypie równym tempem (niezależnie od liczby klawiszy).
-  let lastRepeat = 0;
   return (dt) => {
-    const now = performance.now();
-    const first = held.entries().next().value;
-    if (first && now - Math.max(first[1], lastRepeat) >= KEY_REPEAT_MS) {
-      lastRepeat = now;
-      act(held.has('Space') ? 'Space' : first[0]);
-    }
+    // Ustawienia otwarte w trakcie sypania: kubek się prostuje.
+    if ((pointers.size || held.size) && host.paused()) forget();
     if (!target) return;
     for (const code of arrows) {
       const [dx, dz] = ARROWS[code];
       target = aim({ x: target.x + dx * 1.4 * dt, z: target.z + dz * 1.4 * dt });
       host.showTarget(target);
+    }
+    if (target && held.has('Space') && !pointers.size) {
+      cursor.place(target);
+      targetIdle = 0;
     }
     targetIdle = arrows.size ? 0 : targetIdle + dt;
     if (targetIdle > 8) {

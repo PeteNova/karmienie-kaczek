@@ -126,23 +126,29 @@ async function shot(name) {
 }
 
 const mouse = (type, x, y, extra = {}) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...extra });
+/** Tyle trzeba przytrzymać pełny kubek, żeby się z niego wysypało. */
+const HOLD = 1600;
 const key = async (code, keyName, vk) => {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', code, key: keyName, windowsVirtualKeyCode: vk });
+  await sleep(HOLD);
   await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: keyName, windowsVirtualKeyCode: vk });
 };
 
-// Jedna akcja na tryb; (x, y) w ułamkach ekranu, także poza stawem.
+// Jedno przytrzymanie na tryb; (x, y) w ułamkach ekranu, także poza stawem.
 const MODES = {
   dotyk: async (w, h) => {
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: w * 0.7, y: h * 0.6 }] });
+    await sleep(HOLD);
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   },
   rysik: async (w, h) => {
     await mouse('mousePressed', w * 0.3, h * 0.65, { pointerType: 'pen', force: 0.8 });
+    await sleep(HOLD);
     await mouse('mouseReleased', w * 0.3, h * 0.65, { pointerType: 'pen' });
   },
   mysz_przy_krawedzi: async (w) => {
     await mouse('mousePressed', w * 0.9, 5);
+    await sleep(HOLD);
     await mouse('mouseReleased', w * 0.9, 5);
   },
   klawisz_litera: () => key('KeyK', 'k', 75),

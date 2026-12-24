@@ -143,8 +143,9 @@ async function start(): Promise<void> {
   });
   const panel = setupParentPanel(settings, applySettings);
 
-  const splash = (p: Point) => {
-    ripple(p, 0.55);
+  // Wspólny krąg dla ziaren, które wpadły razem: im ich więcej, tym wyraźniejszy, ale zawsze delikatny.
+  const splash = (p: Point, grains: number) => {
+    ripple(p, Math.min(0.55, 0.22 + 0.03 * grains));
     sound.splash();
   };
   const bucket = createBucket(pick);
@@ -153,14 +154,11 @@ async function start(): Promise<void> {
     o.layers.set(LIVE_LAYER);
     o.layers.enable(MIRROR_LAYER);
   });
-  const pour = (place: Point, amount: number) => {
-    const { from, hand } = bucket.pour(place);
-    food.throwFood(place, amount, from, hand);
-  };
+  let showing = 0; // ile sekund pokaz jeszcze trzyma kubek
   const updateControls = setupControls(renderer.domElement, bucket, {
-    throwFood: (place, amount) => {
+    active: () => {
       demo.touch();
-      pour(place, amount);
+      showing = 0;
     },
     paused: () => panel.open(),
     rotate: (pixels) => {
@@ -169,7 +167,6 @@ async function start(): Promise<void> {
       turned ||= next !== yaw;
       yaw = next;
     },
-    pick,
     nearDucks: () => {
       const duck = flock.ducks[Math.floor(Math.random() * flock.ducks.length)];
       return {
@@ -225,8 +222,13 @@ async function start(): Promise<void> {
     }
     scenery.update(time);
     updateControls(dt);
-    if (demo.update(dt) && settings.demo && !panel.open()) pour(demoPlace(), 2);
-    bucket.update(dt);
+    if (demo.update(dt) && settings.demo && !panel.open() && !bucket.pressed) {
+      bucket.place(demoPlace());
+      bucket.press(1);
+      showing = 1.3;
+    }
+    if (showing > 0 && (showing -= dt) <= 0) bucket.lift();
+    bucket.update(dt, food);
     food.update(dt, splash);
     flock.update(dt, food, panel.open() ? null : bucket.held());
     flock.ducks.forEach((brain, i) => {
@@ -239,7 +241,14 @@ async function start(): Promise<void> {
       const bill = bills[i]!;
       const under = ducks[i].bill(tip).y < 0;
       bill.wait -= dt;
-      if (under !== bill.under) {
+      if (brain.state === 'skim') {
+        // Dziób leży na wodzie: tylko drobne kręgi, bez plusków przy każdym drgnięciu.
+        bill.under = under;
+        if (bill.wait <= 0) {
+          ripple(tip, 0.18);
+          bill.wait = 0.22;
+        }
+      } else if (under !== bill.under) {
         ripple(tip, 0.8);
         if (under) sound.splash();
         bill.under = under;
@@ -254,7 +263,7 @@ async function start(): Promise<void> {
     water.update(time);
     const { waves, wind } = water.surface();
     floating.update(time, waves, wind, flock.ducks);
-    pellets.update(food, time);
+    pellets.update(food, waves);
     // Odbicie kaczek co klatkę: spóźnione o klatkę odkleja się od płynącej kaczki.
     water.reflectDucks();
     water.renderSunken(camera);
@@ -265,7 +274,7 @@ async function start(): Promise<void> {
 
   if (import.meta.env.DEV) {
     // Do sprawdzania bramek i pomiaru kl./s z konsoli.
-    Object.assign(window, { game: { flock, food, sound, panel, quality, renderer, scene, camera, frames: () => frames } });
+    Object.assign(window, { game: { flock, ducks, food, bucket, sound, panel, quality, renderer, scene, camera, frames: () => frames } });
   }
 }
 

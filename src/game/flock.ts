@@ -1,7 +1,7 @@
 // Stado: każde ziarno (kępkę) „rezerwuje” jedna kaczka, reszta się przygląda; kaczki się rozpychają.
 import { Curiosity } from './curiosity.ts';
 import { DuckBrain } from './duck-brain.ts';
-import type { Food, Pellet } from './food.ts';
+import type { Food, Grain } from './food.ts';
 import type { Point } from './pond.ts';
 
 export const MIN_DISTANCE = 0.87;
@@ -52,20 +52,29 @@ export class Flock {
 
   private assign(food: Food): void {
     for (const duck of this.ducks) {
-      if (duck.claim && !food.pellets.includes(duck.claim)) duck.claim = null;
+      if (duck.claim && !duck.claim.alive) duck.claim = null;
     }
-    const claimed = this.ducks.flatMap((d) => (d.claim ? [d.claim] : []));
-    const taken = (p: Pellet) => claimed.some((c) => distance(c.target, p.target) < CLUSTER);
-    // Zachłannie od najkrótszej drogi: najbliższa wolna kaczka dostaje ziarno.
-    const pairs = this.ducks
-      .filter((d) => !d.claim)
-      .flatMap((duck) => food.pellets.map((pellet) => ({ duck, pellet, d: distance(duck.position, pellet.target) })))
-      .sort((a, b) => a.d - b.d);
-    for (const { duck, pellet } of pairs) {
-      if (duck.claim || taken(pellet)) continue;
-      duck.claim = pellet;
-      claimed.push(pellet);
+    // Zachłannie od najkrótszej drogi: najbliższa wolna kaczka dostaje ziarno. Bez tworzenia tablic,
+    // bo ziaren bywa kilkaset.
+    for (;;) {
+      let hungry: DuckBrain | null = null;
+      let best: Grain | null = null;
+      let shortest = Infinity;
+      for (const duck of this.ducks) {
+        if (duck.claim) continue;
+        for (const grain of food.pellets) {
+          const d = distance(duck.position, grain.target);
+          if (d >= shortest || this.taken(grain)) continue;
+          [hungry, best, shortest] = [duck, grain, d];
+        }
+      }
+      if (!hungry) return;
+      hungry.claim = best;
     }
+  }
+
+  private taken(grain: Grain): boolean {
+    return this.ducks.some((d) => d.claim && distance(d.claim.target, grain.target) < CLUSTER);
   }
 
   /**
@@ -73,7 +82,7 @@ export class Flock {
    * zetknięciem i narasta płynnie (bez skokowych popchnięć, od których kołysały się na boki).
    */
   private separate(dt: number): void {
-    const weight = (d: DuckBrain) => (d.state === 'eat' ? 0 : d.claim ? 0.3 : 1);
+    const weight = (d: DuckBrain) => (d.state === 'eat' ? 0 : d.claim || d.state === 'skim' ? 0.3 : 1);
     const ahead = (d: DuckBrain): Point => ({
       x: d.position.x + Math.sin(d.heading) * d.speed * LOOK_AHEAD,
       z: d.position.z + Math.cos(d.heading) * d.speed * LOOK_AHEAD,

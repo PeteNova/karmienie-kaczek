@@ -6,9 +6,17 @@ import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
-import { Food, MAX_PELLETS } from '../src/game/food.ts';
+import { CAPACITY, Cup, holds, MAX_FLOW, spillAngle, TILT_MAX } from '../src/game/cup.ts';
+import { Food, MAX_GRAINS, MAX_SPLASHES } from '../src/game/food.ts';
 import { LAYER, restOn, spread } from '../src/game/spread.ts';
-import { aim, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW } from '../src/game/pond.ts';
+import { aim, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW, type Point } from '../src/game/pond.ts';
+
+/** Jedno ziarno puszczone z góry prosto na wskazane miejsce. */
+const drop = (food: Food, at: Point) => {
+  const grain = food.spawn({ x: at.x, y: 0.6, z: at.z }, { x: 0, y: 0, z: 0 });
+  grain.target = aim(at); // bez losowego odpłynięcia: testy zachowania mają być powtarzalne
+  return grain;
+};
 
 test('rzut poza widok ląduje na widocznej wodzie, a daleki rzut zostaje daleko', () => {
   for (const p of [{ x: 50, z: 50 }, { x: -90, z: 0 }, { x: 0, z: -100 }, { x: NaN, z: 0 }]) {
@@ -32,7 +40,7 @@ test('karma omija kamienie, a kaczka je opływa i dociera', () => {
   assert.ok(Math.hypot(swimmable({ x: 1.1, z: -0.7 }).x - 1, 0) > 0.5);
   const food = new Food();
   const duck = new DuckBrain({ x: -1.5, z: -0.7 });
-  food.throwFood({ x: 3, z: -0.7 }, 1);
+  drop(food, { x: 3, z: -0.7 });
   for (let i = 0; i < 60 * 12 && !duck.eaten; i++) {
     food.update(1 / 60, () => {});
     duck.update(1 / 60, food);
@@ -47,7 +55,7 @@ test('kaczka wydostaje się z kąta między kamieniami', () => {
   OBSTACLES.solid = [-1.4, -0.7, 0, 0.7, 1.4].map((a) => ({ x: 0.4 + Math.cos(a) * 0.9, z: -0.7 + Math.sin(a) * 0.9, r: 0.35 }));
   const food = new Food();
   const duck = new DuckBrain({ x: -1.8, z: -0.7 });
-  food.throwFood({ x: 3, z: -0.7 }, 1);
+  drop(food, { x: 3, z: -0.7 });
   for (let i = 0; i < 60 * 12 && !duck.eaten; i++) {
     food.update(1 / 60, () => {});
     duck.update(1 / 60, food);
@@ -62,7 +70,7 @@ const patience = (d: number) => 5 + d / 0.6;
 test('kaczka płynie w naturalnym tempie, rozpędza się i hamuje płynnie', () => {
   const food = new Food();
   const duck = new DuckBrain({ x: -2.5, z: -0.7 });
-  food.throwFood({ x: 2.5, z: -0.7 }, 1);
+  drop(food, { x: 2.5, z: -0.7 });
   let fastest = 0;
   for (let i = 0; i < 60 * 20; i++) {
     const { speed, heading } = duck;
@@ -82,7 +90,7 @@ test('jeden rzut w dowolne miejsce kończy się jedzeniem', () => {
   for (const place of places) {
     const food = new Food();
     const duck = new DuckBrain();
-    food.throwFood(place, 1);
+    drop(food, place);
     let time = 0;
     const limit = patience(Math.hypot(place.x - duck.position.x, place.z - duck.position.z));
     while (duck.eaten === 0 && time < limit) {
@@ -94,10 +102,107 @@ test('jeden rzut w dowolne miejsce kończy się jedzeniem', () => {
   }
 });
 
-test('zalewanie karmą nie przekracza limitu', () => {
+test('zalewanie karmą nie przekracza puli, a najstarsze ziarna ustępują nowym', () => {
   const food = new Food();
-  for (let i = 0; i < 500; i++) food.throwFood({ x: 0, z: 0 }, 8);
-  assert.equal(food.pellets.length, MAX_PELLETS);
+  drop(food, { x: 0, z: 0 });
+  for (let i = 0; i < MAX_GRAINS * 3; i++) {
+    food.update(0.001, () => {});
+    drop(food, { x: 0, z: 0 });
+  }
+  assert.equal(food.pellets.length, MAX_GRAINS);
+  assert.ok(food.pellets.every((g) => g.alive) && new Set(food.pellets).size === MAX_GRAINS);
+  assert.ok(food.pellets[0]!.born > 0.9);
+  food.update(60, () => {});
+  assert.equal(food.pellets.length, 0, 'po czasie toną');
+});
+
+test('ziarna wpadające razem robią wspólny krąg, a kręgów na krok jest najwyżej kilka', () => {
+  const food = new Food(() => 0.5);
+  const rings: number[] = [];
+  for (let i = 0; i < 40; i++) drop(food, { x: 0, z: -0.8 });
+  food.update(1, (_, grains) => rings.push(grains));
+  assert.deepEqual(rings, [40]);
+  rings.length = 0;
+  for (let i = -5; i <= 5; i++) drop(food, { x: i * 0.5, z: -2 });
+  food.update(1, (_, grains) => rings.push(grains));
+  assert.equal(rings.length, MAX_SPLASHES);
+});
+
+const still = { x: 0, z: 0 };
+/** Kubek pod stałym przechyłem; `amplitude` > 0 to potrząsanie (m/s). Zwraca, ile wypadło. */
+const hold = (cup: Cup, tilt: number, seconds: number, amplitude = 0) => {
+  let out = 0;
+  for (let i = 0; i < Math.round(seconds * 60); i++) {
+    cup.tilt = tilt;
+    out += cup.update(1 / 60, 1e-9, { x: amplitude * Math.sin((i / 60) * Math.PI * 8), z: 0 });
+  }
+  return out;
+};
+
+test('w kubku ubywa dokładnie tyle, ile wypadło', () => {
+  const food = new Food();
+  const cup = new Cup();
+  let out = 0;
+  for (let i = 0; i < 60 * 4; i++) {
+    const before = cup.count;
+    const n = cup.update(1 / 60, 1, { x: Math.sin(i / 3), z: 0 });
+    assert.equal(before - cup.count, n);
+    assert.ok(Number.isInteger(n) && n >= 0 && n <= Math.ceil(MAX_FLOW / 60));
+    for (let k = 0; k < n; k++) food.spawn({ x: 0, y: 0.95, z: -0.8 }, { x: 0, y: 0, z: 0 });
+    out += n;
+  }
+  assert.equal(out, CAPACITY);
+  assert.equal(food.pellets.length, CAPACITY);
+  assert.equal(cup.count, 0);
+});
+
+test('sypać zaczyna, gdy powierzchnia sięgnie krawędzi: pełny kubek przy mniejszym przechyle', () => {
+  const starts = (count: number) => {
+    const cup = new Cup();
+    cup.count = count;
+    for (let i = 0; i < 60 * 5; i++) if (cup.update(1 / 60, 1, still)) return cup.tilt;
+    return Infinity;
+  };
+  const full = starts(CAPACITY), half = starts(CAPACITY / 2), little = starts(24);
+  assert.ok(full > 0.4 && full < half && half < little && little < TILT_MAX, `${full} ${half} ${little}`);
+  assert.ok(spillAngle(CAPACITY) < spillAngle(24));
+  assert.ok(holds(spillAngle(200) - 0.01) >= 200 && holds(spillAngle(200) + 0.02) < 200);
+});
+
+test('nieruchomy kubek przy małym przechyle przestaje sypać, a potrząsanie zwiększa strumień', () => {
+  assert.equal(hold(new Cup(), 0, 2, 1.5), 0, 'prosty kubek nie gubi ziaren nawet przy potrząsaniu');
+  const cup = new Cup();
+  assert.ok(hold(cup, 0.75, 3) > 0);
+  assert.equal(hold(cup, 0.75, 2), 0, 'po chwili przestaje');
+  const shaken = hold(cup, 0.75, 1, 1.5);
+  assert.ok(shaken > 6 && shaken < 120, `małe porcje: ${shaken}`);
+  const gentle = new Cup(), steep = new Cup();
+  gentle.count = steep.count = 200;
+  const small = hold(gentle, 0.9, 0.25, 1.5);
+  const large = hold(steep, 1.6, 0.25, 1.5);
+  assert.ok(large > small * 2, `${large} > ${small}`);
+});
+
+test('przy pełnym przechyle pełny kubek opróżnia się w ok. pół sekundy, nie w jednej klatce', () => {
+  const cup = new Cup();
+  let frames = 0;
+  while (cup.count > 0 && frames < 180) {
+    assert.ok(hold(cup, TILT_MAX, 1 / 60) < CAPACITY / 10);
+    frames++;
+  }
+  assert.ok(frames > 25 && frames < 45, String(frames));
+});
+
+test('pusty kubek po puszczeniu prostuje się i po chwili sam się napełnia', () => {
+  const cup = new Cup();
+  for (let i = 0; i < 60 * 5; i++) cup.update(1 / 60, 1, still);
+  assert.equal(cup.count, 0);
+  assert.equal(cup.tilt, TILT_MAX, 'trzymany się nie napełnia');
+  let time = 0;
+  while (cup.count === 0 && time < 5) { cup.update(1 / 60, 0, still); time += 1 / 60; }
+  assert.ok(cup.tilt < 0.2 && time > 0.7 && time < 2, `${cup.tilt} ${time}`);
+  for (let i = 0; i < 60; i++) cup.update(1 / 60, 0, still);
+  assert.equal(cup.count, CAPACITY);
 });
 
 const run = (flock: Flock, food: Food, seconds: number, each: () => void = () => {}) => {
@@ -112,7 +217,7 @@ test('stado zjada jedno ziarno rzucone w dowolne miejsce', () => {
   for (let x = -8; x <= 8; x += 2) for (let z = -10; z <= 2; z += 2) {
     const food = new Food();
     const flock = new Flock();
-    food.throwFood({ x, z }, 1);
+    drop(food, { x, z });
     run(flock, food, patience(Math.min(...flock.ducks.map((d) => Math.hypot(x - d.position.x, z - d.position.z)))));
     assert.equal(flock.eaten, 1, `nie zjadły: ${x}, ${z}`);
   }
@@ -124,7 +229,7 @@ test('kaczki nie wpadają na siebie, nawet przy sypaniu w jedno miejsce', () => 
   let closest = Infinity;
   let frame = 0;
   run(flock, food, 40, () => {
-    if (frame % 30 === 0 && frame < 1200) food.throwFood({ x: 0.3, z: -0.8 }, 3);
+    if (frame % 30 === 0 && frame < 1200) for (const dx of [-0.15, 0, 0.15]) drop(food, { x: 0.3 + dx, z: -0.8 });
     frame++;
     for (const a of flock.ducks) for (const b of flock.ducks) {
       if (a !== b) closest = Math.min(closest, Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z));
@@ -138,7 +243,7 @@ test('przy wielu kępkach jedzą różne kaczki', () => {
   const food = new Food();
   const flock = new Flock();
   for (const place of [{ x: -2, z: -1 }, { x: 0, z: -2 }, { x: 2, z: -1 }, { x: -1, z: 0.3 }, { x: 1, z: 0.3 }]) {
-    food.throwFood(place, 1);
+    drop(food, place);
   }
   run(flock, food, 8);
   assert.ok(flock.ducks.filter((d) => d.eaten > 0).length >= 3);
@@ -164,7 +269,7 @@ test('mniejsze stado też zjada karmę', () => {
   const food = new Food();
   const flock = new Flock();
   flock.setCount(1);
-  food.throwFood({ x: 2, z: -1 }, 1);
+  drop(food, { x: 2, z: -1 });
   run(flock, food, 8);
   assert.equal(flock.ducks.length, 1);
   assert.equal(flock.eaten, 1);
@@ -220,19 +325,6 @@ test('grafika: dopasowanie do 60 kl./s, stały poziom i złe dane', () => {
   assert.equal(sanitize({ graphics: '9' }).graphics, DEFAULTS.graphics);
 });
 
-test('gwałtowniejszy ruch ręki wysypuje więcej ziarna na większej powierzchni', () => {
-  const pour = (speed: number) => {
-    let n = 0;
-    const food = new Food(() => (n = (n + 0.37) % 1));
-    food.throwFood({ x: 0, z: -0.8 }, 3, { x: 0.1, y: 0.6, z: -0.8 }, { x: speed, z: 0 });
-    const xs = food.pellets.map((p) => p.target.x), zs = food.pellets.map((p) => p.target.z);
-    return { count: food.pellets.length, width: Math.max(...xs) - Math.min(...xs) + Math.max(...zs) - Math.min(...zs) };
-  };
-  const calm = pour(0), hard = pour(4);
-  assert.ok(hard.count > calm.count, `${hard.count} > ${calm.count}`);
-  assert.ok(hard.width > calm.width * 2, `${hard.width} > ${calm.width}`);
-});
-
 test('wiaderko ciekawi tylko część stada: najśmielsza płynie pierwsza, reszta dołącza później', () => {
   let n = 0;
   const flock = new Flock(() => (n = (n * 31 + 17) % 101) / 101);
@@ -250,7 +342,7 @@ test('wiaderko ciekawi tylko część stada: najśmielsza płynie pierwsza, resz
   assert.equal(curious(), 0, 'bez karmy tracą zainteresowanie');
   step(20, null);
   step(1.5, bucket);
-  food.throwFood(bucket, 1);
+  drop(food, bucket);
   step(0.1, bucket);
   assert.equal(curious(), 0, 'karma ważniejsza od wiaderka');
 });
@@ -299,4 +391,47 @@ test('odepchnięty liść wraca do brzegu', () => {
   const home = new Float32Array([0, 0]);
   for (let i = 0; i < 60 * 60; i++) drift.update(1 / 60, places, [0], [], { x: 0, z: 0 }, home);
   assert.ok(Math.abs(places[0]!) < 0.05);
+});
+
+/** Płatki rozsypane równo w kole. */
+const scatter = (food: Food, at: Point, radius: number, count: number) => {
+  for (let i = 0; i < count; i++) {
+    const r = radius * Math.sqrt((i + 0.5) / count);
+    drop(food, { x: at.x + Math.cos(i * 2.4) * r, z: at.z + Math.sin(i * 2.4) * r });
+  }
+};
+
+test('rozsypane płatki kaczka zbiera z powierzchni, płynąc powoli, a jedną kępkę tylko dziobie', () => {
+  const food = new Food(() => 0.5);
+  const duck = new DuckBrain({ x: -1.5, z: -0.7 });
+  scatter(food, { x: 0.3, z: -0.7 }, 0.5, 120);
+  let skimming = 0, fastest = 0;
+  for (let i = 0; i < 60 * 25 && food.pellets.length; i++) {
+    food.update(1 / 60, () => {});
+    duck.update(1 / 60, food);
+    if (duck.state !== 'skim') continue;
+    skimming += 1 / 60;
+    if (duck.stateTime > 1) fastest = Math.max(fastest, duck.speed);
+    assert.ok(Math.abs(duck.sweep) <= 1);
+  }
+  assert.equal(food.pellets.length, 0, `zostało ${food.pellets.length}`);
+  assert.equal(duck.eaten, 120);
+  assert.ok(skimming > 2 && fastest < 0.25, `${skimming} ${fastest}`);
+  const one = new Food(() => 0.5);
+  const calm = new DuckBrain({ x: -1.5, z: -0.7 });
+  drop(one, { x: 0.3, z: -0.7 });
+  for (let i = 0; i < 60 * 8 && one.pellets.length; i++) {
+    one.update(1 / 60, () => {});
+    calm.update(1 / 60, one);
+    assert.notEqual(calm.state, 'skim');
+  }
+  assert.equal(one.pellets.length, 0);
+});
+
+test('stado wyjada cały wysypany kubek, zanim płatki zatoną', () => {
+  const food = new Food(() => 0.5);
+  const flock = new Flock();
+  scatter(food, { x: 0.2, z: -0.6 }, 0.6, CAPACITY);
+  run(flock, food, 25);
+  assert.equal(food.pellets.length, 0, `zostało ${food.pellets.length}`);
 });

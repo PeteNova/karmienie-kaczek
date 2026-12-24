@@ -56,8 +56,14 @@ ustawić na stałe w ustawieniach rodzica.
 ## Karmienie
 
 Karmić można na całej widocznej wodzie, także daleko w głębi (tam płatki są trochę powiększone).
-Po kliknięciu blaszany kubek przechyla się dnem do góry w stronę wskazanego miejsca. Karma nie spada na
-kamienie, trawę ani gałęzie.
+Przytrzymanie (mysz, palec, rysik albo klawisz) stopniowo przechyla blaszany kubek; płatki sypią się,
+gdy ich powierzchnia sięgnie krawędzi. Potrząsanie na boki daje małe porcje. Po puszczeniu kubek się
+prostuje, a pusty sam się napełnia. Samo stuknięcie nic nie sypie. Kaczki kępkę dziobią, a rozsypane
+płatki zbierają z powierzchni: celują w konkretny płatek całym ciałem, po dalszy wyciągają szyję i
+kładą dziób płasko na wodzie, po ten tuż przed piersią cofają szyję i sięgają dziobem z góry, szybko go
+otwierając. Modele nie mają szczęki, więc dolną połówkę dzioba wycina `src/scene/bill.ts` (linia
+dzioba każdej płci jest w `src/config/models.ts`). Karma nie spada na kamienie, trawę ani gałęzie.
+Stałe kubka są w `src/game/cup.ts`.
 
 ## Dla rodzica
 

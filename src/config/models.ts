@@ -7,11 +7,19 @@ export interface ModelConfig {
   url: string;
   scale: number;
   animations: Record<AnimationName, string>;
+  /** Linia zamknięcia dzioba z boku, od kącika do czubka: [z, y] w jednostkach modelu w pozie spoczynkowej. */
+  mouth: [number, number][];
 }
 
 const sameNames = Object.fromEntries(ANIMATIONS.map((n) => [n, n])) as Record<AnimationName, string>;
 
 export const DUCKS: Record<'male' | 'female', ModelConfig> = {
-  male: { url: '/assets/duck_male.glb', scale: 1.65, animations: sameNames },
-  female: { url: '/assets/duck_female.glb', scale: 1.65, animations: sameNames },
+  male: {
+    url: '/assets/duck_male.glb', scale: 1.65, animations: sameNames,
+    mouth: [[0.222, 0.199], [0.244, 0.187], [0.267, 0.1785], [0.298, 0.1732], [0.315, 0.1732]],
+  },
+  female: {
+    url: '/assets/duck_female.glb', scale: 1.65, animations: sameNames,
+    mouth: [[0.191, 0.239], [0.22, 0.2313], [0.252, 0.226], [0.28, 0.2232], [0.295, 0.2232]],
+  },
 };

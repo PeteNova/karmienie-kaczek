@@ -5,6 +5,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { ANIMATIONS, type AnimationName, type ModelConfig } from '../config/models.ts';
 import type { DuckBrain, DuckState } from '../game/duck-brain.ts';
 import { canDive } from '../game/pond.ts';
+import { NECK } from '../game/duck-brain.ts';
+import { openableBill } from './bill.ts';
 import { underwater } from './underwater.ts';
 
 const IDLE: AnimationName[] = ['preen', 'quack', 'dive', 'preen', 'shake'];
@@ -47,6 +49,22 @@ class Sway {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const mouth = new THREE.Vector3();
+const corner = new THREE.Vector3();
+/**
+ * O tyle radianów czubek dzioba jest niżej niż kącik: daleko sięga prawie płasko po tafli, tuż przy
+ * piersi dziobie stromo w dół.
+ */
+const FLAT = -0.08;
+const STEEP = -1.1;
+const CHATTER = 6; // otwarć dzioba na sekundę
+/** Zakresy zgięcia przy zbieraniu: nasada szyi, jej środek, głowa (rad). */
+const BENDS: [number, number][] = [[-0.3, 2.2], [-1.3, 1.5], [-2.3, 0.5]];
+const POSES = 7; // tyle odległości od szyi cofniętej do wyciągniętej ma zapamiętaną pozę
+const WATER = 0.027; // wysokość czubka dzioba nad taflą przy zbieraniu
+/** Pochylenie tułowia: po dalekie płatki pochyla się cały. */
+const leanFor = (reach: number) => THREE.MathUtils.lerp(0.04, 0.36, THREE.MathUtils.smoothstep(reach, 0.48, NECK.far));
+const pitchFor = (reach: number) => THREE.MathUtils.lerp(STEEP, FLAT, THREE.MathUtils.smoothstep(reach, NECK.near, 0.53));
 
 export class DuckView {
   readonly root = new THREE.Group();
@@ -62,6 +80,15 @@ export class DuckView {
   private push = 0; // wygładzone przyspieszenie, m/s²
   private free = 1; // 1 = szyja wolna, 0 = zajęta animacją (jedzenie, czyszczenie piór)
   private wag = 9; // sekundy od zatrzymania: kaczka merda wtedy ogonem
+  private grazing = 0; // 0..1: na ile kaczka jest w pozie zbierania z powierzchni
+  /** Zgięcia szyi i głowy przy zbieraniu: pozy dla kolejnych odległości i bieżąca korekta. */
+  private readonly poses: number[][];
+  private swing = 0; // odchylenie szyi w bok, dobierane do celu
+  private lift = 0; // poprawka wysokości dzioba
+  private readonly bent = [0, 0, 0]; // zgięcia w tej chwili: dochodzą do pozy płynnie
+  private readonly hinge = new THREE.Object3D(); // kącik dzioba
+  private readonly jaws: number[][] = [];
+  private sip = 0;
   /** Kopie siatek rysowane pod wodą: nie mogą trafić do odbicia. */
   readonly sunken: THREE.Object3D[] = [];
   private readonly legs: { hip: Joint; foot: Joint }[] = [];
@@ -86,9 +113,12 @@ export class DuckView {
         o.material = (o.material as THREE.MeshStandardMaterial).clone();
         o.material.color.multiply(new THREE.Color(...look.tint));
         const vivid = (look.vivid ?? 1).toFixed(2);
+        // Przez otwarty dziób widać jego wnętrze: ciemne, nie dziurę.
+        (o.material as THREE.Material).side = THREE.DoubleSide;
         (o.material as THREE.Material).onBeforeCompile = (shader) => {
           shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-            diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, ${vivid}), 0.0);`);
+            diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, ${vivid}), 0.0);
+            if (!gl_FrontFacing) diffuseColor.rgb *= vec3(0.35, 0.2, 0.16);`);
         };
         (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}`;
       }
@@ -99,6 +129,10 @@ export class DuckView {
     model.traverse((o) => { if (o instanceof THREE.SkinnedMesh) skins.push(o); });
     for (const skin of skins) {
       const copy = underwater(skin, (look.vivid ?? 1).toFixed(2));
+      if (skin.morphTargetInfluences) {
+        copy.morphTargetInfluences = skin.morphTargetInfluences;
+        this.jaws.push(skin.morphTargetInfluences);
+      }
       skin.parent!.add(copy);
       this.sunken.push(copy);
     }
@@ -110,6 +144,12 @@ export class DuckView {
     this.bones = { neck1: joint('neck1'), neck2: joint('neck2'), head: joint('head'), tail: joint('tail') };
     for (const side of ['L', 'R']) this.legs.push({ hip: joint(`leg${side}`), foot: joint(`foot${side}`) });
     this.attachTip(model, skins[0]!);
+    const [z, y] = config.mouth[0]!;
+    this.root.updateMatrixWorld(true);
+    const head = model.getObjectByName('head')!;
+    this.hinge.position.copy(head.worldToLocal(model.localToWorld(new THREE.Vector3(0, y, z))));
+    head.add(this.hinge);
+    this.poses = this.findPoses();
     this.idleIn = 2 + Math.random() * 12;
     this.mixer = new THREE.AnimationMixer(model);
     for (const name of ANIMATIONS) {
@@ -131,6 +171,9 @@ export class DuckView {
   /** Wczytuje model raz i zwraca fabrykę kaczek o różnym wyglądzie. */
   static async load(config: ModelConfig): Promise<(look: DuckLook) => DuckView> {
     const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(config.url);
+    gltf.scene.updateMatrixWorld(true);
+    // Raz na model: kopie kaczek dzielą siatkę.
+    gltf.scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) openableBill(o, config.mouth); });
     return (look) => new DuckView(clone(gltf.scene), gltf.animations, config, look);
   }
 
@@ -152,6 +195,55 @@ export class DuckView {
   /** Położenie czubka dzioba w świecie (po update). */
   bill(out: THREE.Vector3): THREE.Vector3 {
     return this.tip.getWorldPosition(out);
+  }
+
+  /**
+   * Sprawdza raz, przy wczytaniu, co potrafi ta kaczka: dla kilku odległości szuka zgięć szyi i głowy, przy
+   * których czubek dzioba jest tam i przy tafli, pod właściwym kątem. Sąsiednie pozy są do siebie podobne,
+   * więc przejścia między nimi są płynne.
+   */
+  private findPoses(): number[][] {
+    const chain = [this.bones.neck1, this.bones.neck2, this.bones.head];
+    const poses: number[][] = [];
+    // Od najdalszej, bo tam szyja jest wyprostowana i dziób płaski; bliższe pozy wychodzą z niej płynnie.
+    let previous = [1.2, 0, -1.6];
+    for (let n = POSES - 1; n >= 0; n--) {
+      const reach = THREE.MathUtils.lerp(NECK.near, NECK.far, n / (POSES - 1));
+      // Tuż przed piersią to inny ruch: szyja cofnięta, dziób w dół.
+      if (n === 1) previous = [0.1, 1.3, -0.5];
+      this.pose.rotation.x = leanFor(reach);
+      this.root.updateMatrixWorld(true);
+      const cost = (angles: number[]) => {
+        chain.forEach((joint, i) => bend(joint, angles[i]!));
+        chain[0]!.bone.updateWorldMatrix(false, true);
+        this.tip.getWorldPosition(mouth);
+        this.hinge.getWorldPosition(corner);
+        const pitch = Math.atan2(mouth.y - corner.y, mouth.z - corner.z);
+        const far = angles.reduce((sum, a, i) => sum + (a - previous[i]!) ** 2, 0);
+        return (mouth.z - reach) ** 2 + (2 * (mouth.y - WATER)) ** 2 + (0.11 * (pitch - pitchFor(reach))) ** 2 + 0.002 * far;
+      };
+      let best = previous;
+      let least = cost(best);
+      // Najpierw cała siatka, potem coraz drobniej wokół najlepszego.
+      let spacing = 0.3;
+      let middle = BENDS.map(([low, high]) => (low + high) / 2);
+      let spans = BENDS.map(([low, high]) => Math.ceil((high - low) / 2 / spacing));
+      for (let round = 0; round < 4; round++) {
+        for (let i = -spans[0]!; i <= spans[0]!; i++) for (let j = -spans[1]!; j <= spans[1]!; j++) for (let k = -spans[2]!; k <= spans[2]!; k++) {
+          const angles = [i, j, k].map((v, at) => THREE.MathUtils.clamp(middle[at]! + v * spacing, ...BENDS[at]!));
+          const c = cost(angles);
+          if (c < least) [best, least] = [angles, c];
+        }
+        middle = best;
+        spacing /= 3;
+        spans = [2, 2, 2];
+      }
+      poses.unshift(best);
+      previous = best;
+    }
+    for (const joint of chain) joint.bone.quaternion.copy(joint.rest);
+    this.pose.rotation.x = 0;
+    return poses;
   }
 
   /**
@@ -234,6 +326,52 @@ export class DuckView {
     });
   }
 
+  /**
+   * Zbieranie z powierzchni jak u krzyżówki: szyja wyciągnięta nisko, dziób płasko na wodzie przeczesuje
+   * ją na boki, szybko otwierając i zamykając, ogon się kołysze.
+   */
+  private graze(brain: DuckBrain, dt: number): void {
+    const skimming = brain.state === 'skim';
+    this.grazing += ((skimming ? 1 : 0) - this.grazing) * Math.min(1, dt * 7);
+    this.sip += dt;
+    // Dziobanie kępki też otwiera dziób, w chwili gdy sięga po karmę.
+    const biting = brain.state === 'eat' && brain.stateTime > 0.2 && brain.stateTime < 0.55 ? 1 : 0;
+    // Nie zawsze tak samo szeroko.
+    const wide = 0.7 + 0.3 * Math.sin(this.sip * 8.3 + this.phase);
+    const gape = Math.max(this.grazing, biting) * wide * (0.5 - 0.5 * Math.cos(this.sip * Math.PI * 2 * CHATTER));
+    for (const jaw of this.jaws) jaw[0] = gape > 0.02 ? gape : 0;
+    if (this.grazing < 0.01) return;
+    const k = this.grazing;
+    const { neck1, neck2, head, tail } = this.bones;
+    const add = (joint: Joint, axis: THREE.Vector3, angle: number) => joint.bone.quaternion.multiply(turn.setFromAxisAngle(axis, angle));
+    const sweep = this.swing * k;
+    this.pose.rotation.x += leanFor(brain.reach) * k;
+    add(neck1, UP, sweep * 0.45);
+    add(neck2, UP, sweep * 0.3);
+    add(head, UP, sweep * 0.25);
+    // Zgięcia z zapamiętanych póz, płynnie według odległości do płatka.
+    const at = THREE.MathUtils.clamp((brain.reach - NECK.near) / (NECK.far - NECK.near), 0, 1) * (POSES - 1);
+    const low = Math.min(POSES - 2, Math.floor(at));
+    for (let i = 0; i < 3; i++) {
+      const goal = THREE.MathUtils.lerp(this.poses[low]![i]!, this.poses[low + 1]![i]!, at - low);
+      this.bent[i]! += (goal - this.bent[i]!) * Math.min(1, dt * 9);
+    }
+    const turnBy = (joint: Joint, angle: number) => joint.bone.quaternion.multiply(turn.setFromAxisAngle(SIDE, angle * k));
+    turnBy(neck1, this.bent[0]! + this.lift);
+    turnBy(neck2, this.bent[1]!);
+    // Kąt dzioba gra trochę w rytm przeczesywania.
+    turnBy(head, this.bent[2]! + 0.11 * Math.sin(this.sip * 10.7));
+    add(head, FORWARD, Math.sin(this.sip * 22) * 0.06 * k);
+    add(tail, UP, Math.sin(this.sip * 11) * 0.12 * k);
+    if (!skimming) return;
+    // Sprawdzenie, gdzie czubek naprawdę trafił, i drobna poprawka w bok i w pionie.
+    this.root.updateMatrixWorld(true);
+    this.tip.getWorldPosition(mouth);
+    const aside = (mouth.x - brain.position.x) * Math.cos(brain.heading) - (mouth.z - brain.position.z) * Math.sin(brain.heading);
+    this.swing = THREE.MathUtils.clamp(this.swing + (brain.side - aside) * Math.min(1, dt * 9) * 3, -1.2, 1.2);
+    this.lift = THREE.MathUtils.clamp(this.lift + (mouth.y - WATER) * Math.min(1, dt * 9) * 1.5, -0.35, 0.35);
+  }
+
   private play(name: AnimationName, fade = 0.15): void {
     const next = this.actions[name];
     if (next === this.current && next.isRunning()) return;
@@ -265,13 +403,14 @@ export class DuckView {
       }
     }
     // Szybkie odtwarzanie kołysało kadłubem na boki; tempo płynięcia widać po nogach.
-    this.actions.swim.timeScale = Math.min(1.3, 1 + brain.speed * 0.25);
+    this.actions.swim.timeScale = Math.min(1.3, 1 + Math.abs(brain.speed) * 0.25);
     // Mikser nie zapisuje kości, której poza się nie zmieniła, więc najpierw trzeba cofnąć własny dodatek.
     for (const { bone, rest } of Object.values(this.bones)) bone.quaternion.copy(rest);
     this.mixer.update(dt);
     for (const { bone, rest } of Object.values(this.bones)) rest.copy(bone.quaternion);
     this.kicks.length = 0;
-    this.paddle(brain.speed, brain.spin, dt);
+    this.paddle(Math.abs(brain.speed), brain.spin, dt);
     this.maneuver(brain.speed, brain.spin, dt);
+    this.graze(brain, dt);
   }
 }
