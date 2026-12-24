@@ -1,10 +1,10 @@
-// Liściaste drzewa drugiego brzegu: jedno zdjęcie klonu (scripts/cut_tree.py) wstawione kilka razy do
+// Liściaste drzewa drugiego brzegu: jeden duży, daleki klon (scripts/cut_tree.py) wstawiony do
 // panoramy, która odbija się w wodzie. Współrzędne jak w panoramie: u w bok, v w górę.
 import * as THREE from 'three';
 
 /** Środek pnia (u), wysokość (v), czy w lustrze i ile drzewo ginie w mgiełce. */
 const PLACES = [
-  [-1.2, 0.56, true, 0.35], [1.15, 0.5, false, 0.4], [-0.52, 0.74, false, 0.12], [0.5, 0.82, true, 0.08],
+  [0.32, 1.1, false, 0.32],
 ] as const;
 
 export async function loadTreeImage(): Promise<THREE.Texture> {
