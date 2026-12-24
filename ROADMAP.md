@@ -80,7 +80,7 @@ Nie sprawdzono: prawdziwego tabletu, dotyku i rysika, brzmienia, ruchu wody w zw
 
 ## Wersja 2.1 (w toku, od 2026-12-24)
 
-Gałąź `wersja-2.1`, kopia w prywatnym repozytorium `PeteNova/karmienie-kaczek` na GitHubie. Zawiera
+Gałąź `wersja-2.1`, kopia w publicznym repozytorium `PeteNova/karmienie-kaczek` na GitHubie. Zawiera
 wszystko od wersji 2.0 (lista w [CHANGES.md](CHANGES.md)). Po zakończeniu scalamy ją z `master`
 i oznaczamy tagiem `v2.1`.
 
