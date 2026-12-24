@@ -8,8 +8,8 @@ const PLACES = [
   [37, -50, 27, 17], [9, -82, 19, 29], [58, -56, 30, 41], [-68, -60, 33, 53],
 ] as const;
 
-const BARK = new THREE.Color(0.075, 0.05, 0.032);
-const HAZE = new THREE.Color(0.24, 0.29, 0.38);
+const BARK = new THREE.Color(0.11, 0.058, 0.028);
+const HAZE = new THREE.Color(0.28, 0.25, 0.27);
 const LEAVES = [new THREE.Color(0.6, 0.19, 0.016), new THREE.Color(0.74, 0.33, 0.04), new THREE.Color(0.42, 0.095, 0.012)];
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -26,7 +26,7 @@ export function createTrees(): THREE.Mesh {
 
   for (const [x, z, height, start] of PLACES) {
     seed = start;
-    const haze = THREE.MathUtils.clamp((-z - 40) / 75, 0, 0.55);
+    const haze = THREE.MathUtils.clamp((-z - 40) / 90, 0, 0.4);
     const shade = BARK.clone().lerp(HAZE, haze);
     const lit = shade.clone().multiplyScalar(1.7);
     const tones = LEAVES.map((c) => c.clone().lerp(HAZE, haze * 0.8));
@@ -41,8 +41,12 @@ export function createTrees(): THREE.Mesh {
     };
     const leaf = (p: THREE.Vector3) => {
       const tone = tones[Math.floor(random() * tones.length)]!;
-      const r = 0.16 + 0.14 * random();
-      for (let i = 0; i < 3; i++) vertex(p.clone().addScaledVector(scatter(), r * 3), tone);
+      const r = 0.2 + 0.18 * random();
+      // Kępka kilku liści wokół końca gałązki.
+      for (let n = 0; n < 4; n++) {
+        const at = p.clone().addScaledVector(scatter(), 1.6);
+        for (let i = 0; i < 3; i++) vertex(at.clone().addScaledVector(scatter(), r * 3), tone);
+      }
     };
     /** Gałąź w kilku załamanych odcinkach; boczne wyrastają po drodze, dwie na końcu. */
     const branch = (from: THREE.Vector3, direction: THREE.Vector3, length: number, radius: number, level: number) => {
@@ -61,7 +65,7 @@ export function createTrees(): THREE.Mesh {
         }
       }
       if (level === 0) {
-        if (random() < 0.09) leaf(at);
+        if (random() < 0.3) leaf(at);
         return;
       }
       for (const turn of [0.55, 0.85]) {

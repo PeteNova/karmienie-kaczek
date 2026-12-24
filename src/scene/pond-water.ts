@@ -101,7 +101,9 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
         // Jesienią korony są przerzedzone: między kępami liści widać niebo.
         float gaps = smoothstep(0.5, 0.62, n(vec2(u * 5.5, v * 4.2) + 0.83) * 0.65 + n(vec2(u * 15.0, v * 12.0) + 0.29) * 0.35);
         float holes = gaps * smoothstep(0.1, 0.3, v);
-        float cover = crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes);
+        // Przygaszone i prześwitujące, żeby nie odcinały się od przerzedzonych drzew przed nimi.
+        foliage = mix(foliage, vec3(0.28, 0.2, 0.16), 0.3);
+        float cover = 0.65 * crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes);
         color = mix(color, foliage, cover);
         open *= 1.0 - cover;
         // Drugi brzeg tuż nad horyzontem: ciemny pas ziemi i suchych traw.
