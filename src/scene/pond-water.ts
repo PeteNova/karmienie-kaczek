@@ -102,8 +102,8 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture): T
         float gaps = smoothstep(0.5, 0.62, n(vec2(u * 5.5, v * 4.2) + 0.83) * 0.65 + n(vec2(u * 15.0, v * 12.0) + 0.29) * 0.35);
         float holes = gaps * smoothstep(0.1, 0.3, v);
         // Przygaszone i prześwitujące, żeby nie odcinały się od przerzedzonych drzew przed nimi.
-        foliage = mix(foliage, vec3(0.28, 0.2, 0.16), 0.3);
-        float cover = 0.65 * crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes);
+        foliage = mix(foliage, vec3(0.7, 0.24, 0.02), 0.35);
+        float cover = 0.75 * crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes);
         color = mix(color, foliage, cover);
         open *= 1.0 - cover;
         // Drugi brzeg tuż nad horyzontem: ciemny pas ziemi i suchych traw.
@@ -239,7 +239,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // W głębi drobne fale zlewają się w gładką taflę: bez tego odbicia drzew rwą się w ziarno.
         float reach = smoothstep(3.5, 9.0, length(cameraPosition - vWorld));
         // Przy brzegu tafla prawie gładka (porusza ją to, co pływa i spada), w głębi lekko pomarszczona.
-        slope *= mix(0.55, 0.3, reach) * mix(0.05, 1.0, uWind);
+        // W głębi wiatr ma węższy zakres: bez mocnego wzburzenia i bez zupełnego lustra.
+        float blow = mix(mix(0.05, 1.0, uWind), mix(0.52, 0.68, uWind), smoothstep(4.0, 7.0, length(cameraPosition - vWorld)));
+        slope *= mix(0.55, 0.3, reach) * blow;
         // Wyraźne zmarszczki w poprzek widoku, jak na scene_2.jpeg: kilka ciągów fal o wygiętych grzbietach,
         // w nierównych płatach. Najkrótsze gasną w głębi, zanim zrobią się ziarnem.
         // Wygięcie grzbietów z gładkich sinusów: szum z tekstury łamał je w drobne oczka.
@@ -248,7 +250,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float patchy = sin(p.x * 0.9 + p.y * 0.6 + uTime * 0.21) * sin(p.x * 0.5 - p.y * 1.2 - uTime * 0.17);
         float gust = (0.85 + 0.45 * patchy) * mix(0.13, 0.42, smoothstep(3.8, 6.0, length(cameraPosition - vWorld)))
           * mix(1.0, 0.6, smoothstep(6.0, 13.0, length(cameraPosition - vWorld)))
-          * mix(0.05, 1.0, uWind);
+          * blow;
         float away = length(cameraPosition - vWorld);
         // Pięć ciągów o różnych długościach i kierunkach; ostrzejsze grzbiety niż w sinusoidzie.
         const vec2 W1 = vec2(0.07, 0.998), W2 = vec2(-0.26, 0.966), W3 = vec2(0.45, 0.893), W4 = vec2(-0.62, 0.785), W5 = vec2(0.86, 0.51);

@@ -7,9 +7,9 @@ const PLACES = [
   [-25, -53, 28, 11], [24, -55, 32, 5],
 ] as const;
 
-const BARK = new THREE.Color(0.11, 0.058, 0.028);
-const HAZE = new THREE.Color(0.28, 0.25, 0.27);
-const LEAVES = [new THREE.Color(0.6, 0.19, 0.016), new THREE.Color(0.74, 0.33, 0.04), new THREE.Color(0.42, 0.095, 0.012)];
+const BARK = new THREE.Color(0.16, 0.06, 0.015);
+const HAZE = new THREE.Color(0.36, 0.2, 0.15);
+const LEAVES = [new THREE.Color(0.75, 0.24, 0.008), new THREE.Color(0.9, 0.36, 0.012), new THREE.Color(0.55, 0.14, 0.01)];
 const UP = new THREE.Vector3(0, 1, 0);
 
 export function createTrees(): THREE.Mesh {
@@ -42,7 +42,7 @@ export function createTrees(): THREE.Mesh {
       const tone = tones[Math.floor(random() * tones.length)]!;
       const r = 0.26 + 0.2 * random();
       // Kępka kilku liści wokół końca gałązki.
-      for (let n = 0; n < 9; n++) {
+      for (let n = 0; n < 5; n++) {
         const at = p.clone().addScaledVector(scatter(), 2.6);
         for (let i = 0; i < 3; i++) vertex(at.clone().addScaledVector(scatter(), r * 3), tone);
       }
@@ -55,7 +55,7 @@ export function createTrees(): THREE.Mesh {
       for (let i = 0; i < steps; i++) {
         way.addScaledVector(scatter(), 0.35).addScaledVector(UP, 0.09).normalize();
         const next = at.clone().addScaledVector(way, length / steps);
-        const thin = (k: number) => Math.max(0.028, radius * (1 - (0.4 * k) / steps));
+        const thin = (k: number) => Math.max(0.04, radius * (1 - (0.4 * k) / steps));
         piece(at, next, thin(i), thin(i + 1));
         at = next;
         if (level > 0 && i < steps - 1) {
@@ -64,7 +64,7 @@ export function createTrees(): THREE.Mesh {
         }
       }
       if (level === 0) {
-        if (random() < 0.75) leaf(at);
+        if (random() < 0.34) leaf(at);
         return;
       }
       for (const turn of [0.55, 0.85]) {
@@ -72,7 +72,7 @@ export function createTrees(): THREE.Mesh {
         branch(at, out, length * (0.66 + 0.14 * random()), radius * 0.55, level - 1);
       }
     };
-    branch(new THREE.Vector3(x, 0, z), UP, height * 0.34, height * 0.017, 5);
+    branch(new THREE.Vector3(x, 0, z), UP, height * 0.34, height * 0.021, 5);
   }
 
   const geometry = new THREE.BufferGeometry();
