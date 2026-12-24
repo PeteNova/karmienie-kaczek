@@ -10,7 +10,7 @@ import { LIVE_LAYER } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { WET_GLSL, waterUniforms } from './wet.ts';
 
-/** Dalej niż ta linia nie ma już brzegu: trawa, głazy, pień i gałęzie odpadają. */
+/** Dalej niż ta linia nie ma już brzegu: trawa, głazy i pień odpadają; gałęzie zostają na wodzie. */
 const FAR_SHORE = -1.5;
 
 /** Liczby na instancję: położenie 3, obrót 4, skala 3, kolor 3. */
@@ -260,7 +260,7 @@ export async function loadScenery(): Promise<Scenery> {
     for (let i = 0; i < placed.length; i += STRIDE) {
       const row = placed.slice(i, i + STRIDE);
       if (onBed) row[1] = deepen(row[1]!, row[2]!);
-      else if (row[2]! < FAR_SHORE) continue;
+      else if (row[2]! < FAR_SHORE && !/^(branch|log)/.test(source.name)) continue;
       rows.push(...row);
     }
     if (!rows.length) return;
