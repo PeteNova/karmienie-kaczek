@@ -63,7 +63,7 @@ Spadające i pływające liście (`leaves.webp`) są wycięte ze zdjęcia wzorco
 Warunki korzystania z modeli Tripo zależą od planu konta, a prawa do zdjęć od ich źródła:
 jedno i drugie trzeba sprawdzić przed publicznym wydaniem.
 
-Woreczek z ziarnem przy myszy (`bag.webp`) to własny model projektu (`art/blender/build_bag.py`).
+Woreczek z ziarnem to własny model projektu, budowany w kodzie (`src/scene/bag.ts`).
 
 ## Dźwięki
 

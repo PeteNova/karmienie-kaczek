@@ -23,7 +23,6 @@ python -I scripts/download_assets.py
 python scripts/read_photos.py          # gęstość kamieni, paleta, liście (pillow, numpy)
 sh scripts/build_terrain.sh --final    # rzeźba terenu i kafle podłoża
 sh scripts/build_props.sh --final      # kamienie, głazy, gałęzie, pień, rośliny, cienie
-blender --background --factory-startup --python art/blender/build_bag.py     # woreczek przy myszy
 blender --background --factory-startup --python art/blender/build_audio.py
 blender --background --factory-startup --python art/blender/build_duck.py
 npx gltf-transform meshopt public/assets/duck_male.glb public/assets/duck_male.glb

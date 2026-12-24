@@ -20,7 +20,7 @@ export class Food {
   }
 
   /** Jedyna akcja gry: rzuć karmę na staw. */
-  throwFood(place: Point, amount: number): void {
+  throwFood(place: Point, amount: number, from?: Pellet['from']): void {
     const center = clampToPond(place);
     const count = Math.max(1, Math.min(8, Math.round(amount)));
     for (let i = 0; i < count; i++) {
@@ -30,8 +30,8 @@ export class Food {
           x: center.x + (this.random() - 0.5) * spread * 2,
           z: center.z + (this.random() - 0.5) * spread * 2,
         }),
-        from: { x: center.x * 0.4, y: 1.3, z: 3.2 },
-        age: -i * 0.02,
+        from: from ?? { x: center.x * 0.4, y: 1.3, z: 3.2 },
+        age: -i * 0.035,
         landed: false,
       });
     }

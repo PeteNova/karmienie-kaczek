@@ -9,6 +9,7 @@ import { POND, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
 import { DuckView } from './scene/duck.ts';
 import { loadFloating } from './scene/floating.ts';
+import { createBag } from './scene/bag.ts';
 import { addDuckLights } from './scene/lights.ts';
 import { createPondWater } from './scene/pond-water.ts';
 import { loadScenery } from './scene/scenery.ts';
@@ -116,10 +117,20 @@ async function start(): Promise<void> {
     water.ripple(p, 0.55);
     sound.splash();
   };
-  const updateControls = setupControls(renderer.domElement, document.getElementById('hand')!, {
+  const bag = createBag();
+  /** Ziarno wylatuje z woreczka: punkt w powietrzu widziany dokładnie w jego otworze. */
+  const pour = (place: Point, amount: number) => {
+    const spot = new THREE.Vector3(place.x, 0, place.z);
+    const distance = camera.position.distanceTo(spot);
+    const seen = spot.project(camera);
+    const mouth = bag.pour(((seen.x + 1) / 2) * innerWidth, ((1 - seen.y) / 2) * innerHeight);
+    raycaster.setFromCamera(new THREE.Vector2((mouth.x / innerWidth) * 2 - 1, 1 - (mouth.y / innerHeight) * 2), camera);
+    food.throwFood(place, amount, raycaster.ray.at(distance * 0.92, new THREE.Vector3()));
+  };
+  const updateControls = setupControls(renderer.domElement, bag, {
     throwFood: (place, amount) => {
       demo.touch();
-      food.throwFood(place, amount);
+      pour(place, amount);
     },
     paused: () => panel.open(),
     pick,
@@ -161,7 +172,7 @@ async function start(): Promise<void> {
     floating.update(time);
     scenery.update(time);
     updateControls(dt);
-    if (demo.update(dt) && settings.demo && !panel.open()) food.throwFood(demoPlace(), 2);
+    if (demo.update(dt) && settings.demo && !panel.open()) pour(demoPlace(), 2);
     food.update(dt, splash);
     flock.update(dt, food);
     flock.ducks.forEach((brain, i) => {
@@ -183,6 +194,7 @@ async function start(): Promise<void> {
     // Odbicie kaczek najwyżej co drugą klatkę: różnicy nie widać, a słaba karta zyskuje.
     if (frames % Math.max(2, quality.current.reflectionEvery) === 0) water.reflectDucks();
     still.render(camera);
+    if (!panel.open()) bag.render(renderer, dt);
     // Znacznik dla testu wersji produkcyjnej.
     if (frames === 10) document.documentElement.dataset.ready = '1';
   });

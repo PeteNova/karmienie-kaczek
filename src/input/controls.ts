@@ -20,7 +20,13 @@ const ARROWS: Record<string, [number, number]> = {
 };
 const IGNORED = new Set(['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'ContextMenu']);
 
-export function setupControls(surface: HTMLElement, hand: HTMLElement, host: ControlsHost): (dt: number) => void {
+/** Woreczek z ziarnem przy myszy. */
+export interface Cursor {
+  follow(x: number, y: number): void;
+  release(): void;
+}
+
+export function setupControls(surface: HTMLElement, cursor: Cursor, host: ControlsHost): (dt: number) => void {
   const pointers = new Map<number, { x: number; y: number; time: number }>();
   const held = new Map<string, number>();
   const arrows = new Set<string>();
@@ -33,8 +39,8 @@ export function setupControls(surface: HTMLElement, hand: HTMLElement, host: Con
     e.pointerType === 'touch' && (e.width > PALM_SIZE || e.height > PALM_SIZE || performance.now() - penTime < 500);
 
   const moveHand = (e: PointerEvent) => {
-    hand.hidden = e.pointerType !== 'mouse';
-    hand.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+    if (e.pointerType === 'mouse') cursor.follow(e.clientX, e.clientY);
+    else cursor.release();
   };
 
   surface.addEventListener('pointerdown', (e) => {
@@ -44,7 +50,6 @@ export function setupControls(surface: HTMLElement, hand: HTMLElement, host: Con
     if (isPalm(e) || host.paused()) return;
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, time: performance.now() });
-    hand.classList.add('down');
     host.throwFood(host.pick(e.clientX, e.clientY), amountFor(e));
   });
   surface.addEventListener('pointermove', (e) => {
@@ -59,10 +64,11 @@ export function setupControls(surface: HTMLElement, hand: HTMLElement, host: Con
   });
   const release = (e: PointerEvent) => {
     pointers.delete(e.pointerId);
-    if (!pointers.size) hand.classList.remove('down');
   };
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
+  // Mysz poza oknem: woreczek znika.
+  document.documentElement.addEventListener('mouseleave', () => cursor.release());
   surface.addEventListener('contextmenu', (e) => e.preventDefault());
 
   const act = (code: string) => {
@@ -78,7 +84,7 @@ export function setupControls(surface: HTMLElement, hand: HTMLElement, host: Con
     if (e.ctrlKey || e.metaKey || e.altKey || IGNORED.has(e.key) || /^F\d+$/.test(e.key)) return;
     if (host.paused()) return;
     e.preventDefault();
-    hand.hidden = true;
+    cursor.release();
     if (e.code in ARROWS) {
       if (!target) target = clampToPond(host.nearDucks());
       arrows.add(e.code);
@@ -99,7 +105,6 @@ export function setupControls(surface: HTMLElement, hand: HTMLElement, host: Con
     arrows.clear();
     held.clear();
     pointers.clear();
-    hand.classList.remove('down');
   });
 
   // Przytrzymany klawisz sypie równym tempem (niezależnie od liczby klawiszy).
