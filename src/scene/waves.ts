@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 /** Obszar symulacji w płaszczyźnie XZ (metry). Przy krawędziach fale są wygaszane. */
 export const WAVE_AREA = { x: -6, z: -8, width: 12, depth: 11 };
-const SIZE = { x: 384, y: 352 };
+const SIZE = { x: 576, y: 528 };
 const CELL = WAVE_AREA.width / SIZE.x;
 const STEP = 1 / 60;
 const SPEED = 0.55; // m/s
@@ -57,10 +57,10 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
       varying vec2 vUv;
 
       /** Zagłębienie pod kadłubem: podłużne, wzdłuż kierunku płynięcia. */
-      float hull(vec2 p, vec4 duck) {
+      float hull(vec2 p, vec4 duck, vec2 size) {
         vec2 d = p - duck.xy;
         if (dot(d, d) > 0.4) return 0.0;
-        float along = dot(d, duck.zw) / 0.22, side = dot(d, vec2(-duck.w, duck.z)) / 0.12;
+        float along = dot(d, duck.zw) / size.x, side = dot(d, vec2(-duck.w, duck.z)) / size.y;
         return exp(-pow(along * along + side * side, 1.5));
       }
 
@@ -73,8 +73,8 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
         vec2 state = texture2D(uState, vUv).rg; // wysokość, prędkość
         float around = texture2D(uState, vUv + vec2(t.x, 0.0)).r + texture2D(uState, vUv - vec2(t.x, 0.0)).r
                      + texture2D(uState, vUv + vec2(0.0, t.y)).r + texture2D(uState, vUv - vec2(0.0, t.y)).r;
-        float velocity = (state.g + (around * 0.25 - state.r) * ${(4 * ((SPEED * STEP) / CELL) ** 2).toFixed(5)}) * 0.992;
-        float height = (state.r + velocity) * 0.998;
+        float velocity = (state.g + (around * 0.25 - state.r) * ${(4 * ((SPEED * STEP) / CELL) ** 2).toFixed(5)}) * 0.997;
+        float height = (state.r + velocity) * 0.9995;
 
         for (int i = 0; i < DROPS; i++) {
           vec4 drop = uDrops[i];
@@ -84,9 +84,10 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
         }
         for (int i = 0; i < DUCKS; i++) {
           // Płynąca kaczka rozpycha wodę: z przodu wciska, z tyłu zwalnia. Stąd ślad w kształcie litery V.
-          height += (hull(p, uBefore[i]) - hull(p, uNow[i])) * 0.014 * uMoved;
-          // Stojąca lekko się kołysze i puszcza drobne kręgi.
-          velocity += sin(uTime * 8.5 + float(i) * 2.1) * hull(p, uNow[i]) * 0.0007;
+          height += (hull(p, uBefore[i], vec2(0.2, 0.1)) - hull(p, uNow[i], vec2(0.2, 0.1))) * 0.009 * uMoved;
+          // Kołysanie i wiosłowanie: drobne kręgi. U płynącej kaczki same gęstnieją przed dziobem,
+          // a rzedną z tyłu (źródło goni własne fale).
+          velocity += sin(uTime * 19.0 + float(i) * 2.1) * hull(p, uNow[i], vec2(0.11, 0.07)) * 0.00075;
         }
         // Gąbka przy brzegach obszaru, żeby fale nie wracały od niewidzialnej ściany.
         vec2 edge = min(vUv, 1.0 - vUv) * vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)});
@@ -117,7 +118,7 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
   return {
     texture: () => front.texture,
     drop(x, z, strength) {
-      if (pending.length < DROPS) pending.push(new THREE.Vector4(x, z, 0.085, strength * 0.022));
+      if (pending.length < DROPS) pending.push(new THREE.Vector4(x, z, 0.055, strength * 0.02));
     },
     setDucks(ducks) {
       now.forEach((slot, i) => {
