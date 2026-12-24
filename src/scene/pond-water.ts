@@ -67,7 +67,7 @@ const PANORAMA = { u: 1.7, v: 1.7 };
 /** Niebo z chmurami i jesienne drzewa drugiego brzegu, narysowane raz do tekstury. */
 function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
   const clouds = createCloudTexture(256);
-  const target = new THREE.WebGLRenderTarget(1024, 512, { type: THREE.HalfFloatType });
+  const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType });
   const material = new THREE.ShaderMaterial({
     uniforms: { uNoise: { value: clouds } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -76,10 +76,11 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
       varying vec2 vUv;
       float n(vec2 p) { return textureLod(uNoise, p, 0.0).r; }
       // Jedna korona: owal o środku w kierunku c, połowie szerokości w i wysokości h; hue to jej barwa (0..1).
-      void tree(inout float crown, inout float tint, vec2 at, float ragged, float c, float w, float h, float hue) {
+      void tree(inout float crown, inout float tint, inout float side, vec2 at, float ragged, float c, float w, float h, float hue) {
         vec2 p = vec2((at.x - c + ragged * w * 0.8) / w, max(at.y - h * 0.45, 0.0) / (h * 0.55 + ragged * 0.2));
-        float cover = 1.0 - smoothstep(0.7, 1.15, length(p));
-        if (cover > 0.3) tint = hue;
+        float cover = 1.0 - smoothstep(0.82, 1.02, length(p));
+        // Słońce z prawej: prawa strona korony jaśniejsza.
+        if (cover > 0.3) { tint = hue; side = clamp(0.5 + 0.5 * (at.x - c) / w, 0.0, 1.0); }
         crown = max(crown, cover);
       }
       void main() {
@@ -89,36 +90,46 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
         float cloud = smoothstep(0.46, 0.66, n(vec2(u * 0.5, v * 1.9) + 0.21) * 0.65 + n(vec2(u * 1.6, v * 5.0)) * 0.35);
         vec3 color = mix(sky, vec3(0.82, 0.76, 0.68), cloud * 0.85);
         // Korony: szereg drzew różnej wielkości; dalsze i mniejsze odbijają się krócej. Środek otwarty na niebo.
-        float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.75 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.3;
+        float ragged = (n(vec2(u * 1.3, v * 1.1)) - 0.5) * 0.6 + (n(vec2(u * 5.0, v * 3.5) + 0.4) - 0.5) * 0.45
+          + (n(vec2(u * 13.0, v * 11.0) + 0.7) - 0.5) * 0.3;
         float crown = (1.0 - smoothstep(0.08, 0.18, v - ragged * 0.3)) * smoothstep(0.1, 0.24, abs(u) + ragged * 0.15);
-        float tint = 0.45;
+        float tint = 0.45, side = 0.5;
         vec2 at = vec2(u, v);
-        tree(crown, tint, at, ragged, -1.30, 0.168, 0.71, 0.35);
-        tree(crown, tint, at, ragged, -1.02, 0.049, 0.26, 0.80);
-        tree(crown, tint, at, ragged, -0.66, 0.250, 0.90, 0.55);
-        tree(crown, tint, at, ragged, -0.34, 0.028, 0.14, 0.40);
-        tree(crown, tint, at, ragged, -0.24, 0.063, 0.33, 0.65);
-        tree(crown, tint, at, ragged, -0.10, 0.017, 0.08, 0.10);
-        tree(crown, tint, at, ragged, 0.12, 0.021, 0.10, 0.75);
-        tree(crown, tint, at, ragged, 0.21, 0.035, 0.19, 0.30);
-        tree(crown, tint, at, ragged, 0.36, 0.077, 0.39, 0.60);
-        tree(crown, tint, at, ragged, 0.51, 0.025, 0.13, 0.95);
-        tree(crown, tint, at, ragged, 0.62, 0.042, 0.22, 0.15);
-        tree(crown, tint, at, ragged, 0.84, 0.133, 0.61, 0.45);
-        tree(crown, tint, at, ragged, 1.09, 0.042, 0.20, 0.85);
-        tree(crown, tint, at, ragged, 1.32, 0.147, 0.68, 0.25);
+        tree(crown, tint, side, at, ragged, -1.30, 0.168, 0.71, 0.35);
+        tree(crown, tint, side, at, ragged, -1.02, 0.049, 0.26, 0.80);
+        tree(crown, tint, side, at, ragged, -0.66, 0.250, 0.90, 0.55);
+        tree(crown, tint, side, at, ragged, -0.34, 0.028, 0.14, 0.40);
+        tree(crown, tint, side, at, ragged, -0.24, 0.063, 0.33, 0.65);
+        tree(crown, tint, side, at, ragged, -0.10, 0.017, 0.08, 0.10);
+        tree(crown, tint, side, at, ragged, 0.12, 0.021, 0.10, 0.75);
+        tree(crown, tint, side, at, ragged, 0.21, 0.035, 0.19, 0.30);
+        tree(crown, tint, side, at, ragged, 0.36, 0.077, 0.39, 0.60);
+        tree(crown, tint, side, at, ragged, 0.51, 0.025, 0.13, 0.95);
+        tree(crown, tint, side, at, ragged, 0.62, 0.042, 0.22, 0.15);
+        tree(crown, tint, side, at, ragged, 0.84, 0.133, 0.61, 0.45);
+        tree(crown, tint, side, at, ragged, 1.09, 0.042, 0.20, 0.85);
+        tree(crown, tint, side, at, ragged, 1.32, 0.147, 0.68, 0.25);
         float leaf = n(vec2(u * 9.0, v * 6.0)), tone = n(vec2(u * 1.7, v * 1.3) + 0.63);
         // Barwy jak opadłe liście: rdza, miedź i ciepły brąz, gdzieniegdzie bursztyn.
         float shade = tint + (tone - 0.5) * 1.2;
-        vec3 foliage = mix(vec3(0.17, 0.065, 0.018), vec3(0.36, 0.085, 0.015), smoothstep(0.1, 0.4, shade));
-        foliage = mix(foliage, vec3(0.5, 0.19, 0.025), smoothstep(0.4, 0.65, shade));
-        foliage = mix(foliage, vec3(0.6, 0.31, 0.045), smoothstep(0.75, 1.0, shade));
-        foliage *= 0.25 + 1.7 * smoothstep(0.3, 0.7, leaf);
+        vec3 foliage = mix(vec3(0.17, 0.062, 0.015), vec3(0.38, 0.12, 0.015), smoothstep(0.1, 0.4, shade));
+        foliage = mix(foliage, vec3(0.56, 0.22, 0.022), smoothstep(0.4, 0.65, shade));
+        foliage = mix(foliage, vec3(0.7, 0.36, 0.05), smoothstep(0.72, 1.0, shade));
+        // Kępy liści w dwóch skalach, ciemne prześwity między nimi.
+        float fine = n(vec2(u * 17.0, v * 15.0) + 0.17);
+        foliage *= (0.3 + 1.35 * smoothstep(0.34, 0.66, leaf)) * (0.65 + 0.7 * smoothstep(0.35, 0.65, fine)) * mix(0.6, 1.25, side);
         color = mix(color, foliage, crown * smoothstep(0.24, 0.4, leaf + crown * 0.25));
         // Pnie i gałęzie: cienkie ciemne kreski.
-        float bend = u + (n(vec2(u * 0.7, v * 0.9)) - 0.5) * 0.16;
-        float trunk = smoothstep(0.66, 0.74, n(vec2(bend * 6.5, v * 0.16))) * (1.0 - smoothstep(0.55, 1.25, v)) * max(crown, smoothstep(0.25, 0.5, abs(u)));
-        color = mix(color, vec3(0.055, 0.035, 0.02), trunk * 0.8);
+        float bend = u + (n(vec2(u * 0.7, v * 0.9)) - 0.5) * 0.07;
+        float trunk = smoothstep(0.66, 0.74, n(vec2(bend * 6.5, v * 0.16))) * (1.0 - smoothstep(0.55, 1.25, v)) * crown;
+        color = mix(color, vec3(0.055, 0.035, 0.02), trunk * 0.65);
+        // Cienkie pnie i gałązki: w koronach i przy bokach, lekko krzywe.
+        float lean = u + (n(vec2(u * 0.9, v * 2.3) + 0.31) - 0.5) * 0.09 + v * 0.05;
+        float twig = smoothstep(0.69, 0.73, n(vec2(lean * 13.0, v * 0.35) + 0.55)) * (1.0 - smoothstep(0.35, 0.8, v)) * max(crown, smoothstep(0.55, 0.8, abs(u)));
+        color = mix(color, vec3(0.07, 0.045, 0.022), twig * 0.75);
+        // Drugi brzeg tuż nad horyzontem: ciemny pas ziemi i suchych traw.
+        float bank = 1.0 - smoothstep(0.045, 0.075, v - (n(vec2(u * 3.0, 0.5)) - 0.5) * 0.06 - (n(vec2(u * 21.0, 0.2)) - 0.5) * 0.02);
+        color = mix(color, mix(vec3(0.045, 0.03, 0.014), vec3(0.2, 0.12, 0.035), smoothstep(0.4, 0.65, n(vec2(u * 11.0, v * 14.0)))), bank);
         gl_FragColor = vec4(color, 1.0);
       }`,
   });
@@ -209,6 +220,25 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // Drobne, łagodne fale płynące w różne strony.
         vec2 slope = (texture2D(uSlopes, p * 0.23 + uTime * vec2(0.012, 0.007)).rg - 0.502) * 0.05
                    + (texture2D(uSlopes, mat2(0.6, 0.8, -0.8, 0.6) * p * 0.61 - uTime * vec2(0.021, 0.016)).rg - 0.502) * 0.035;
+        // W głębi drobne fale zlewają się w gładką taflę: bez tego odbicia drzew rwą się w ziarno.
+        float reach = smoothstep(3.5, 9.0, length(cameraPosition - vWorld));
+        slope *= mix(1.0, 0.18, reach);
+        // Wyraźne zmarszczki w poprzek widoku, jak na scene_2.jpeg: kilka ciągów fal o wygiętych grzbietach,
+        // w nierównych płatach. Najkrótsze gasną w głębi, zanim zrobią się ziarnem.
+        // Wygięcie grzbietów z gładkich sinusów: szum z tekstury łamał je w drobne oczka.
+        vec2 warp = vec2(sin(p.x * 2.3 + sin(p.y * 1.1) * 1.7) + 0.6 * sin(p.x * 4.1 - p.y * 0.7),
+                         sin(p.x * 1.7 - sin(p.y * 1.9) * 1.4 + 2.0) + 0.6 * sin(p.x * 3.3 + p.y * 1.3));
+        float patchy = sin(p.x * 0.9 + p.y * 0.6 + uTime * 0.21) * sin(p.x * 0.5 - p.y * 1.2 - uTime * 0.17);
+        float gust = (0.85 + 0.45 * patchy) * smoothstep(1.0, 3.5, length(cameraPosition - vWorld));
+        float away = length(cameraPosition - vWorld);
+        const vec2 W1 = vec2(0.07, 0.998), W2 = vec2(-0.2, 0.98), W3 = vec2(0.33, 0.944);
+        float long1 = cos(dot(p, W1) * 13.0 - uTime * 2.6 + warp.x * 1.5);
+        float long2 = cos(dot(p, W2) * 8.0 - uTime * 2.0 + warp.y * 1.3);
+        float short3 = cos(dot(p, W3) * 22.0 - uTime * 3.4 + (warp.x - warp.y) * 1.6);
+        slope += gust * W1 * long1 * 0.03 * (1.0 - smoothstep(10.0, 22.0, away));
+        slope += gust * W2 * long2 * 0.028 * (1.0 - smoothstep(14.0, 30.0, away));
+        slope += gust * W3 * short3 * 0.017 * (1.0 - smoothstep(7.0, 14.0, away));
+        float swell = slope.y;
         for (int i = 0; i < RIPPLES; i++) {
           vec4 r = uRipples[i];
           float age = uTime - r.z;
@@ -267,7 +297,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         }
 
         // Głębia barwy: czerwień i błękit giną szybciej niż zieleń, woda ma ciepły, oliwkowy odcień.
-        float path = deep * (1.0 + 0.55 / max(view.y, 0.2));
+        // W średniej odległości woda jest przejrzystsza, żeby dno było widać pod odbiciami.
+        float path = deep * (1.0 + 0.55 / max(view.y, 0.2)) * (1.0 - 0.4 * smoothstep(3.0, 5.0, length(cameraPosition - vWorld)));
         vec3 through = exp(-vec3(0.75, 0.62, 0.95) * path);
         color = color * through + vec3(0.052, 0.05, 0.022) * (1.0 - through);
 
@@ -276,7 +307,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         ray.y = abs(ray.y);
         vec2 far = vec2(ray.x, ray.y) / max(-ray.z, 0.25);
         // Fale w pionie rozciągają odbicia w pasma.
-        far += slope * vec2(1.6, 3.5);
+        far += slope * vec2(1.2, 2.6);
         vec3 mirrored = texture2D(uPanorama, vec2(far.x / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, far.y / ${PANORAMA.v.toFixed(1)})).rgb;
         vec4 at = uMirrorMatrix * vec4(vWorld, 1.0);
         at.xy += slope * at.w * vec2(0.5, 1.1);
@@ -292,7 +323,11 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float fresnel = clamp(0.015 + 1.75 * pow(grazing, 3.4), 0.0, 0.85);
         // W ciepłym, ciemnym odbiciu koron mniej razi tafla niż w jasnym niebie, więc dno przebija wyraźniej.
         float warm = clamp((mirrored.r - mirrored.b) / (mirrored.r + mirrored.b + 0.001) * 1.6, 0.0, 1.0);
-        fresnel *= 1.0 - 0.45 * warm;
+        fresnel *= 1.0 - 0.42 * warm;
+        // Ciemne korony prawie nie przesłaniają dna: kamienie widać w nich także w głębi, jak na scene_2.jpeg.
+        float dim = warm * (1.0 - smoothstep(0.15, 0.6, dot(mirrored, vec3(0.3, 0.6, 0.1))));
+        fresnel *= 1.0 - 0.4 * dim;
+        color *= 1.0 + 0.9 * dim * smoothstep(3.0, 6.0, away);
         fresnel = max(fresnel, max(shore.a * 0.4, duck.a * 0.6));
         // Przy samym brzegu tafla zanika.
         float edge = smoothstep(0.0, 0.035, deep);
@@ -306,6 +341,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         }
         // Grzbiety łapią światło nieba, więc kręgi widać także w ciemnym odbiciu.
         color *= 1.0 + wave * 0.13 * edge;
+        color *= 1.0 + clamp(swell * 5.5, -0.24, 0.3) * edge;
         // Iskry słońca i cienka jasna obwódka wody przy kamieniach i brzegu.
         color += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-view, normal), uSun), 0.0), 600.0) * 2.0;
         color += mirrored * (1.0 - smoothstep(0.0, 0.012, deep)) * smoothstep(0.0, 0.003, deep) * 0.18;
