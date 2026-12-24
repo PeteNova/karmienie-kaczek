@@ -71,6 +71,7 @@ async function start(): Promise<void> {
       o.layers.set(LIVE_LAYER);
       o.layers.enable(MIRROR_LAYER);
     });
+    duck.legs.root.traverse((o) => o.layers.disable(MIRROR_LAYER));
   }
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);

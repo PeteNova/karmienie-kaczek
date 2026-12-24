@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { ANIMATIONS, type AnimationName, type ModelConfig } from '../config/models.ts';
 import type { DuckBrain, DuckState } from '../game/duck-brain.ts';
+import { DuckLegs } from './legs.ts';
 
 const IDLE: AnimationName[] = ['preen', 'quack', 'dive', 'preen', 'shake'];
 
@@ -16,6 +17,8 @@ export interface DuckLook {
 
 export class DuckView {
   readonly root = new THREE.Group();
+  /** Tylko pod wodą: nie mogą trafić do odbicia. */
+  readonly legs: DuckLegs;
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = {} as Record<AnimationName, THREE.AnimationAction>;
   private current: THREE.AnimationAction;
@@ -38,7 +41,8 @@ export class DuckView {
         (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}`;
       }
     });
-    this.root.add(model);
+    this.legs = new DuckLegs(look.vivid ? 0xd8660f : 0xb8621f, look.size);
+    this.root.add(model, this.legs.root);
     this.idleIn = 2 + Math.random() * 12;
     this.mixer = new THREE.AnimationMixer(model);
     for (const name of ANIMATIONS) {
@@ -90,5 +94,6 @@ export class DuckView {
     }
     this.actions.swim.timeScale = Math.min(2.8, 1 + brain.speed * 1.5);
     this.mixer.update(dt);
+    this.legs.update(brain.speed, dt);
   }
 }
