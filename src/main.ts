@@ -219,7 +219,8 @@ async function start(): Promise<void> {
       view();
     }
     water.update(time);
-    floating.update(time);
+    const { waves, wind } = water.surface();
+    floating.update(time, waves, wind);
     scenery.update(time);
     updateControls(dt);
     if (demo.update(dt) && settings.demo && !panel.open()) pour(demoPlace(), 2);

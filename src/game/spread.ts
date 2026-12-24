@@ -28,3 +28,19 @@ export function spread(places: Float32Array, radius: ArrayLike<number>, bodies: 
   }
   return touched;
 }
+
+/** Grubość „piętra”: tyle wyżej leży liść na liściu, żeby zwinięte brzegi się nie przecinały. */
+export const LAYER = 0.022;
+
+/**
+ * Wysokość, na której koło `i` kładzie się na tym, co pod nim: 0 na gołej wodzie, inaczej piętro nad
+ * najwyższym z nakrywanych. `rise` to wysokości pozostałych.
+ */
+export function restOn(places: Float32Array, radius: ArrayLike<number>, rise: ArrayLike<number>, i: number, below: Iterable<number>): number {
+  let height = 0;
+  for (const j of below) {
+    const d = Math.hypot(places[j * 4]! - places[i * 4]!, places[j * 4 + 1]! - places[i * 4 + 1]!);
+    if (d < radius[i]! + radius[j]!) height = Math.max(height, rise[j]! + LAYER);
+  }
+  return height;
+}

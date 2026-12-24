@@ -6,7 +6,7 @@ import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { Food, MAX_PELLETS } from '../src/game/food.ts';
-import { spread } from '../src/game/spread.ts';
+import { LAYER, restOn, spread } from '../src/game/spread.ts';
 import { aim, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW } from '../src/game/pond.ts';
 
 test('rzut poza widok ląduje na widocznej wodzie, a daleki rzut zostaje daleko', () => {
@@ -247,4 +247,13 @@ test('pływające liście rozsuwają się, zamiast się przenikać', () => {
   for (const i of all) for (const j of all) {
     if (i < j) assert.ok(Math.hypot(places[i * 4]! - places[j * 4]!, places[i * 4 + 1]! - places[j * 4 + 1]!) > 0.15);
   }
+});
+
+test('liść ląduje na liściu piętro wyżej, a obok na wodzie', () => {
+  const places = new Float32Array([0, 0, 0, 0, 0.05, 0, 0, 0, 1, 0, 0, 0]);
+  const radius = [0.08, 0.08, 0.08];
+  const rise = [0, LAYER, 0];
+  assert.equal(restOn(places, radius, rise, 1, [0]), LAYER);
+  assert.equal(restOn(places, radius, rise, 0, [1]), 2 * LAYER);
+  assert.equal(restOn(places, radius, rise, 2, [0, 1]), 0);
 });

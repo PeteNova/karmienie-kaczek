@@ -190,6 +190,8 @@ export interface PondWater {
   setDucks(ducks: readonly { position: Point; heading: number; speed: number }[]): void;
   ripple(p: Point, strength: number): void;
   update(time: number): void;
+  /** Stan tafli dla rzeczy pływających: tekstura fal i siła wiatru 0..1. */
+  surface(): { waves: THREE.Texture; wind: number };
 }
 
 export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still, rocks: readonly Rock[] = []): PondWater {
@@ -473,6 +475,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       renderer.setClearColor(color, alpha);
       mirror.layers.set(0);
     },
+    surface: () => ({ waves: waves.texture(), wind: uniforms.uWind.value }),
     ripple(p, strength) {
       waves.drop(p.x, p.z, strength);
     },
