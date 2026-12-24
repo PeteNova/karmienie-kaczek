@@ -238,6 +238,7 @@ async function start(): Promise<void> {
     flock.ducks.forEach((brain, i) => {
       if (brain.state !== previous[i]) {
         if (brain.state === 'happy' || (brain.state === 'notice' && Math.random() < 0.4)) sound.quack();
+        if (brain.state === 'shake') sound.splash(0.12);
         previous[i] = brain.state;
       }
       ducks[i].update(brain, dt);

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <title>Warsztat skrzydeł</title>
+  <style>
+    body { margin: 0; background: #d6d5d2; font: 14px system-ui, sans-serif; overflow: hidden; }
+    header { min-height: 48px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 6px 12px; box-sizing: border-box; background: #f4f3f1; }
+    canvas { display: block; }
+    svg { position: absolute; left: 0; pointer-events: none; }
+    #time { flex: 1; min-width: 200px; }
+    #clock { min-width: 260px; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <header>
+    <select id="layout">
+      <option value="views">Cztery rzuty</option>
+      <option value="close">Nasada z bliska</option>
+      <option value="back">Plecy</option>
+    </select>
+    <button id="play">Odtwórz</button>
+    <select id="speed">
+      <option value="0.25">4× wolniej</option>
+      <option value="0.5">2× wolniej</option>
+      <option value="1">normalnie</option>
+    </select>
+    <input id="time" type="range" min="0" max="2.7" step="0.01" value="1.15">
+    <span id="clock"></span>
+    <label><input id="bones" type="checkbox" checked> mechanizm</label>
+  </header>
+  <svg id="mechanism"></svg>
+  <script type="module" src="/src/lab/lab.ts"></script>
+</body>
+</html>

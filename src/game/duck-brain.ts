@@ -5,7 +5,7 @@ import type { Back, Carrier, Spot } from './perch.ts';
 import { POND, swimmable, type Point } from './pond.ts';
 import { Route } from './route.ts';
 
-export type DuckState = 'swim' | 'curious' | 'notice' | 'approach' | 'eat' | 'skim' | 'happy';
+export type DuckState = 'swim' | 'curious' | 'notice' | 'approach' | 'eat' | 'skim' | 'happy' | 'shake';
 
 const BILL_REACH = 0.56;
 /** Z tej odległości przygląda się kaczka, której ziarno zajęła inna. */
@@ -13,6 +13,13 @@ const WATCH_DISTANCE = 1.35;
 const EAT_TIME = 0.6;
 const BITE = 24; // ziaren na raz, żeby po dużym wysypie starczyło dla innych
 const HAPPY_TIME = 0.9;
+/** Od tylu płatków na grzbiecie kaczka je strzepuje. */
+export const ITCH = 12;
+/** Skrzydła są wyłączone, dopóki nie powstanie ruchoma kaczka (osobny projekt); zostaje samo trzęsienie tułowiem. */
+export const WINGS: boolean = false;
+export const FLAP_TIME = 2.7; // s: trzęsienie tułowiem, potem stanięcie dęba i machanie skrzydłami
+export const SHAKE_TIME = WINGS ? FLAP_TIME : 1;
+const SHAKE_REST = 4; // s: przy ciągłym sypaniu nie trzęsie się bez przerwy
 /** Zbieranie z powierzchni: dziób leży na wodzie i przeczesuje ją na boki. */
 const SKIM_SPEED = 0.2; // m/s
 const UNDER = 0.32; // bliżej środka kaczki płatek jest pod piersią
@@ -87,6 +94,8 @@ export class DuckBrain implements Carrier {
   private wander: Point;
   private readonly route = new Route(); // droga dookoła kamieni i gałęzi
   private food: Grain | null = null;
+  private patience: number | null = null; // s do otrzepania; null = nic jej nie uwiera
+  private rested = 0; // s do chwili, gdy może otrzepać się znowu
   private readonly random: () => number;
 
   constructor(start: Point = { x: -0.8, z: -0.7 }, random: () => number = Math.random) {
@@ -120,6 +129,7 @@ export class DuckBrain implements Carrier {
     if (this.state === 'swim' && this.interest) this.set('curious');
     else if (this.state === 'curious' && !this.interest) this.set('swim');
     if ((this.state === 'swim' || this.state === 'curious') && food.hasFor(this)) this.set('notice');
+    this.feel(dt, food);
 
     switch (this.state) {
       case 'swim': {
@@ -224,6 +234,14 @@ export class DuckBrain implements Carrier {
         else if (this.stateTime >= HAPPY_TIME) this.set('swim');
         break;
       }
+      case 'shake': {
+        this.cruise = 0;
+        if (this.stateTime < SHAKE_TIME) break;
+        this.rested = SHAKE_REST;
+        this.patience = null;
+        this.set(food.hasFor(this) ? 'notice' : 'swim');
+        break;
+      }
     }
     this.spin += (this.wantedSpin - this.spin) * Math.min(1, TURN_EASE * dt);
     this.heading += this.spin * dt;
@@ -231,6 +249,18 @@ export class DuckBrain implements Carrier {
     // Także w miejscu: obracając się, kaczka nie wsuwa dzioba ani ogona w gałąź.
     const step = this.speed * dt;
     this.position = swimmable({ x: this.position.x + Math.sin(this.heading) * step, z: this.position.z + Math.cos(this.heading) * step }, this.heading);
+  }
+
+  /** Gdy na grzbiecie zbierze się więcej karmy, po chwili staje i ją strzepuje; nie przerywa kęsa ani nurka. */
+  private feel(dt: number, food: Food): void {
+    this.rested -= dt;
+    if (this.state === 'shake') return;
+    if (food.countOn(this) < ITCH) this.patience = null;
+    else if (this.patience === null) this.patience = 0.4 + this.random() * 1.2;
+    else {
+      this.patience = Math.max(0, this.patience - dt);
+      if (!this.patience && this.rested <= 0 && this.state !== 'eat' && this.tipping <= 0) this.set('shake');
+    }
   }
 
   private crowd(food: Food, at: Point): number {

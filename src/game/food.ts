@@ -101,6 +101,13 @@ export class Food {
     return !on || (on !== duck && Math.hypot(grain.target.x - duck.position.x, grain.target.z - duck.position.z) <= BACK_REACH);
   }
 
+  /** Ile płatków ta kaczka ma na grzbiecie. */
+  countOn(duck: unknown): number {
+    let n = 0;
+    if (this.perched) for (const p of this.pellets) if (p.perch?.on === duck) n++;
+    return n;
+  }
+
   /** Czy jest coś, czym ta kaczka może się teraz zająć. */
   hasFor(duck: { position: Point }): boolean {
     return this.pellets.length > this.perched || this.pellets.some((p) => this.open(p, duck));

@@ -58,6 +58,9 @@ Wygenerowane na koncie Tripo autora gry ze zdjęć z `art/images/` (poza gitem).
 | `branch3.glb` | dry driftwood branch_2.jpeg | sucha gałąź |
 | `branch2.glb` | weathered driftwood branch_1.jpeg | omszała gałąź |
 | `stump_beaver.glb` | Pień drzewa z korzeniami.jpeg | pień |
+| `female_wings.glb` | female mallard_wings spread.jpeg | tylko wznios skrzydła dla `art/blender/build_wings.py` |
+
+Skrzydła (`public/assets/wings.glb`) mają pióra ze zdjęć `female mallard_wings up.jpeg` i `… under.jpeg.jpeg`.
 
 Spadające i pływające liście (`leaves.webp`) są wycięte ze zdjęcia wzorcowego `scene_2.jpeg`.
 Warunki korzystania z modeli Tripo zależą od planu konta, a prawa do zdjęć od ich źródła:

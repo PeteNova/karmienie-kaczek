@@ -55,8 +55,8 @@ export class Sound {
     this.play('quack', QUACKS, 0.55, 0.92, 1.12);
   }
 
-  splash(): void {
-    this.play('splash', SPLASHES, 0.4, 0.9, 1.15);
+  splash(gain = 0.4): void {
+    this.play('splash', SPLASHES, gain, 0.9, 1.15);
   }
 
   private play(kind: keyof typeof GAP, names: string[], gain: number, slow: number, fast: number): void {

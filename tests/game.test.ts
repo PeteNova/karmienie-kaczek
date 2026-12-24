@@ -1,7 +1,7 @@
 import { Drift } from '../src/game/drift.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DuckBrain } from '../src/game/duck-brain.ts';
+import { DuckBrain, ITCH } from '../src/game/duck-brain.ts';
 import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
@@ -577,6 +577,26 @@ test('płatek z grzbietu znika zjedzony: wydłubany przy czyszczeniu piór albo 
   assert.ok(food.hasFor(away), 'w locie jeszcze go widzi');
   for (let i = 0; i < 60; i++) food.update(1 / 60, () => {}, [carrier]);
   assert.ok(!food.hasFor(away), 'na grzbiecie poza zasięgiem już nie');
+});
+
+test('z większą ilością karmy na grzbiecie kaczka staje i ją strzepuje, z paroma płatkami nie', () => {
+  for (const [count, shakes] of [[ITCH - 4, false], [ITCH + 8, true]] as const) {
+    const duck = sitting();
+    const food = new Food(() => 0.01);
+    for (let i = 0; i < count; i++) dropFlake(food, ((i % 5) - 2) * 0.02, -0.7 + (Math.floor(i / 5) - 2) * 0.03);
+    let shaking = 0;
+    for (let i = 0; i < 60 * 5; i++) {
+      food.update(1 / 60, () => {}, [duck]);
+      duck.update(1 / 60, food);
+      duck.gesture = duck.state === 'shake' ? 'shake' : null; // to w grze robi widok
+      if (duck.state === 'shake') shaking++;
+    }
+    assert.equal(shaking > 0, shakes, `${count} płatków: ${shaking}`);
+    if (shakes) {
+      assert.ok(shaking < 60 * 3, 'krótko');
+      assert.equal(food.countOn(duck), 0);
+    } else assert.ok(food.countOn(duck) > 0, 'parę płatków zostaje');
+  }
 });
 
 test('im mniej w kubku, tym mocniej stoi przechylony, a nic się z niego nie sypie', () => {

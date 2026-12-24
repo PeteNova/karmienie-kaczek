@@ -10,6 +10,25 @@ const WATERLINE = 0.015;
 /** Szyja i głowa się ruszają, więc płatek nie może na nich „wisieć”. */
 const MOVING = /^(neck|head)/;
 
+/** Punkty tułowia (bez szyi, głowy i nóg) w układzie kaczki: z nich wynika, gdzie wyrasta skrzydło. */
+export function trunkOf(root: THREE.Object3D, skins: readonly THREE.SkinnedMesh[]): Float32Array {
+  root.updateMatrixWorld(true);
+  const points: number[] = [];
+  const point = new THREE.Vector3();
+  for (const skin of skins) {
+    const bones = skin.geometry.attributes.skinIndex!;
+    const weights = skin.geometry.attributes.skinWeight!;
+    for (let i = 0; i < skin.geometry.attributes.position!.count; i++) {
+      let heaviest = 0;
+      for (let k = 1; k < 4; k++) if (weights.getComponent(i, k) > weights.getComponent(i, heaviest)) heaviest = k;
+      if (/^(neck|head|leg|foot)/.test(skin.skeleton.bones[bones.getComponent(i, heaviest)]!.name)) continue;
+      skin.getVertexPosition(i, point).applyMatrix4(skin.matrixWorld);
+      points.push(point.x, point.y, point.z);
+    }
+  }
+  return new Float32Array(points);
+}
+
 /** `root` stoi w początku układu i nie jest obrócony, więc jego świat to układ kaczki. */
 export function backOf(root: THREE.Object3D, skins: readonly THREE.SkinnedMesh[]): Back {
   root.updateMatrixWorld(true);

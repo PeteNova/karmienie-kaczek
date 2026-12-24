@@ -144,6 +144,16 @@ function launch(perch: Perch, at: Spot, kick: number, random: () => number): Lau
   };
 }
 
+/** Otrzepująca się kaczka zsypuje płatki na boki, lekkim rzutem tuż poza własny grzbiet. */
+function fling(perch: Perch, at: Spot, random: () => number): Launch {
+  const side = Math.abs(perch.u) > 0.02 ? Math.sign(perch.u) : random() < 0.5 ? -1 : 1;
+  const away = turned(perch.on, side * (0.6 + random() * 0.5), (random() - 0.5) * 0.7);
+  return {
+    from: { x: at.x, y: Math.max(0.01, at.y), z: at.z },
+    velocity: { x: away.x * 0.6, y: 0.35 + random() * 0.25, z: away.z * 0.6 },
+  };
+}
+
 /**
  * Jeden krok płatka na grzbiecie. Zwraca rzut, gdy płatek spada, 'eaten', gdy kaczka go wydłubie z piór,
  * a inaczej null (leży albo sunie dalej).
@@ -154,7 +164,7 @@ export function ride(perch: Perch, dt: number, at: Spot, random: () => number): 
   const back = on.back!;
   place(perch, at);
   if (on.tipping > 0) return launch(perch, at, 0.1, random);
-  if (on.gesture === 'shake' && random() < 1 - Math.exp(-5 * dt)) return launch(perch, at, 0.55, random);
+  if (on.gesture === 'shake' && random() < 1 - Math.exp(-4 * dt)) return fling(perch, at, random);
   // Czyszcząc pióra, sięga dziobem po płatki na swoim grzbiecie.
   if (on.gesture === 'preen' && random() < 1 - Math.exp(-1.5 * dt)) return 'eaten';
 
@@ -201,7 +211,8 @@ export function ride(perch: Perch, dt: number, at: Spot, random: () => number): 
  * albo rzut po odbiciu od głowy.
  */
 export function hit(duck: Carrier, was: Spot, now: Spot, velocity: Spot, grip: number): Perch | Launch | null {
-  if (!duck.back || Math.hypot(now.x - duck.position.x, now.z - duck.position.z) > 0.7) return null;
+  // Z otrzepującej się kaczki nic nie da się złapać na pióra.
+  if (!duck.back || duck.gesture === 'shake' || Math.hypot(now.x - duck.position.x, now.z - duck.position.z) > 0.7) return null;
   const head = duck.head;
   if (head) {
     const x = now.x - head.x;

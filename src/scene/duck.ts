@@ -6,12 +6,27 @@ import { ANIMATIONS, type AnimationName, type ModelConfig } from '../config/mode
 import type { DuckBrain, DuckState } from '../game/duck-brain.ts';
 import { canDive } from '../game/pond.ts';
 import type { Back } from '../game/perch.ts';
-import { backOf } from './back.ts';
-import { NECK } from '../game/duck-brain.ts';
+import { backOf, trunkOf } from './back.ts';
+import { splitFolded, type Covers } from './folded.ts';
+import { loadWings, Wings, type WingSet } from './wings.ts';
+import { FLAP_TIME, NECK, WINGS } from '../game/duck-brain.ts';
 import { openableBill } from './bill.ts';
 import { underwater } from './underwater.ts';
 
 const IDLE: AnimationName[] = ['preen', 'quack', 'dive', 'preen', 'shake'];
+const GENTLE = 0.25; // tyle zostaje z animacji otrzepywania modelu: ma być ledwo zaznaczone
+
+/** Przyciąga każdą klatkę animacji ku pierwszej, więc ruch ma tę samą postać, tylko mniejszy. */
+function soften(clip: THREE.AnimationClip, amount: number): void {
+  for (const { values, times } of clip.tracks) {
+    const size = values.length / times.length;
+    const first = values.slice(0, size);
+    for (let i = size; i < values.length; i += size) {
+      if (size === 4) THREE.Quaternion.slerpFlat(values as unknown as number[], i, first as unknown as number[], 0, values as unknown as number[], i, amount);
+      else for (let k = 0; k < size; k++) values[i + k] = first[k]! + (values[i + k]! - first[k]!) * amount;
+    }
+  }
+}
 
 export interface DuckLook {
   size: number;
@@ -69,6 +84,13 @@ const GRAB_HEIGHT = 0.075; // wyżej czubek nie łapie płatków
 const leanFor = (reach: number) => THREE.MathUtils.lerp(0.04, 0.36, THREE.MathUtils.smoothstep(reach, 0.48, NECK.far));
 const pitchFor = (reach: number) => THREE.MathUtils.lerp(STEEP, FLAT, THREE.MathUtils.smoothstep(reach, NECK.near, 0.53));
 
+const turnAt = new THREE.Vector3();
+const scaled = new THREE.Vector3();
+const origin = new THREE.Vector3();
+const raised = new THREE.Quaternion();
+const move = new THREE.Matrix4();
+const spin = new THREE.Matrix4();
+
 export class DuckView {
   readonly root = new THREE.Group();
   /** Przechyły całej kaczki; oś leży na linii wody. */
@@ -92,6 +114,10 @@ export class DuckView {
   private readonly hinge = new THREE.Object3D(); // kącik dzioba
   private readonly jaws: number[][] = [];
   private sip = 0;
+  /** Czy strzepywanie ma część ze skrzydłami; warsztat (lab.html) włącza ją u siebie. */
+  static wings = WINGS;
+  private shaking = 0; // 0..1: siła otrzepywania (tułowiem albo skrzydłami) w tej chwili
+  private drip = 0; // s do następnego kręgu od otrzepywania
   /** Kopie siatek rysowane pod wodą: nie mogą trafić do odbicia. */
   readonly sunken: THREE.Object3D[] = [];
   private readonly legs: { hip: Joint; foot: Joint }[] = [];
@@ -107,10 +133,17 @@ export class DuckView {
   /** Kształt grzbietu dla płatków; liczony raz. */
   private readonly back: Back;
   private readonly headAt = { x: 0, y: 0, z: 0 };
+  private readonly wings: Wings;
+  /** 0..1: na ile namalowane lusterko na boku jest teraz schowane. */
+  private readonly bare = { value: 0 };
+  /** Płaty złożonych skrzydeł: te same trójkąty co na tułowiu, unoszone przy rozkładaniu. */
+  private readonly covers: { mesh: THREE.SkinnedMesh; side: number; local: THREE.Matrix4; lift: { value: THREE.Matrix4 } }[] = [];
+  private readonly pivot = new THREE.Vector3(); // bark w jednostkach modelu (lewy; prawy ma ujemne x)
+  private coverWarm = 2;
   private state: DuckState = 'swim';
   private idleIn: number;
 
-  private constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], config: ModelConfig, look: DuckLook) {
+  private constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], wings: WingSet, back: THREE.Texture | null, config: ModelConfig, look: DuckLook) {
     model.scale.setScalar(config.scale * look.size);
     model.traverse((o) => {
       // Siatka ze szkieletem ma sferę z pozy spoczynkowej, więc nurkowanie mogłoby ją „zgubić”.
@@ -119,14 +152,41 @@ export class DuckView {
         o.material = (o.material as THREE.MeshStandardMaterial).clone();
         o.material.color.multiply(new THREE.Color(...look.tint));
         const vivid = (look.vivid ?? 1).toFixed(2);
+        // Skrzydła w powietrzu: samica dostaje grzbiet ze zdjęcia, kaczor na razie szarobrązowy bok z rysunkiem.
+        const feathers = back
+          ? 'diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uBack, vBackUv).rgb * vec3(1.05, 0.95, 0.86), vBack);'
+          : `float grain = clamp(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.12, 0.7, 1.3);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.15) * grain, uBare * vFolded);`;
         (o.material as THREE.Material).onBeforeCompile = (shader) => {
-          shader.vertexShader = shader.vertexShader.replace('void main() {', 'attribute float inside;\nvarying float vInside;\nvoid main() {\nvInside = inside;');
+          shader.uniforms.uBare = this.bare;
+          shader.uniforms.uBack = { value: back };
+          shader.vertexShader = shader.vertexShader.replace('void main() {', `attribute float inside;
+            attribute float folded;
+            attribute vec3 openShift;
+            attribute vec3 openNormal;
+            attribute float openWeight;
+            attribute vec2 backUv;
+            varying float vInside;
+            varying float vFolded;
+            varying float vBack;
+            varying vec2 vBackUv;
+            uniform float uBare;
+            void main() {
+            vInside = inside;
+            vFolded = folded;
+            vBack = uBare * smoothstep(0.15, 0.5, openWeight);
+            vBackUv = backUv;`)
+            .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = normalize(mix(objectNormal, openNormal, uBare * openWeight));')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += openShift * uBare;');
           // Wnętrze otwartego dzioba jest ciemne.
-          shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying float vInside;\nvoid main() {').replace('#include <map_fragment>', `#include <map_fragment>
+          shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying float vInside;\nvarying float vFolded;\nvarying float vBack;\nvarying vec2 vBackUv;\nuniform float uBare;\nuniform sampler2D uBack;\nvoid main() {').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.95, vBack);')
+            .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - vBack;')
+            .replace('#include <map_fragment>', `#include <map_fragment>
+            ${feathers}
             diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, ${vivid}), 0.0);
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.35, 0.2, 0.16), vInside);`);
         };
-        (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}`;
+        (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}-${config.plumage}`;
       }
     });
     this.pose.add(model);
@@ -173,16 +233,94 @@ export class DuckView {
     this.current.time = Math.random() * 2;
     this.mixer.update(0);
     this.back = backOf(this.root, skins);
+    // Bark: z boku tułowia, trochę przed środkiem i wysoko.
+    const trunk = trunkOf(this.root, skins);
+    const shoulder = new THREE.Vector3(0, 0, 0.1);
+    for (let i = 0; i < trunk.length; i += 3) {
+      if (Math.abs(trunk[i + 2]! - shoulder.z) > 0.08) continue;
+      shoulder.x = Math.max(shoulder.x, Math.abs(trunk[i]!));
+      shoulder.y = Math.max(shoulder.y, trunk[i + 1]!);
+    }
+    shoulder.x *= 0.5;
+    shoulder.y *= 0.72;
+    this.wings = new Wings(wings, config.plumage, look.size, shoulder, back);
+    this.pose.add(this.wings.root);
+    this.pivot.copy(shoulder).divideScalar(config.scale * look.size);
+    for (const skin of skins) this.addCovers(model, skin);
     this.mixer.addEventListener('finished', () => this.play('swim'));
+  }
+
+  /** Płaty skrzydeł na tym samym szkielecie co tułów; widać je tylko w czasie rozkładania i składania. */
+  private addCovers(model: THREE.Object3D, skin: THREE.SkinnedMesh): void {
+    const covers = skin.geometry.userData.covers as Covers;
+    model.updateMatrixWorld(true);
+    const local = model.matrixWorld.clone().invert().multiply(skin.matrixWorld);
+    covers.sides.forEach((geometry, i) => {
+      const lift = { value: new THREE.Matrix4() };
+      const source = skin.material as THREE.MeshStandardMaterial;
+      const material = source.clone();
+      material.side = THREE.DoubleSide;
+      const look = source.onBeforeCompile;
+      material.onBeforeCompile = (shader, renderer) => {
+        look.call(material, shader, renderer);
+        shader.uniforms.uBare = { value: 0 }; // płat zachowuje swoje pióra
+        shader.uniforms.uLift = lift;
+        shader.vertexShader = shader.vertexShader.replace('void main() {', 'uniform mat4 uLift;\nvoid main() {')
+          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed = (uLift * vec4(transformed, 1.0)).xyz;');
+      };
+      material.customProgramCacheKey = () => `cover-${source.customProgramCacheKey()}`;
+      const mesh = new THREE.SkinnedMesh(geometry, material);
+      mesh.position.copy(skin.position);
+      mesh.quaternion.copy(skin.quaternion);
+      mesh.scale.copy(skin.scale);
+      mesh.bind(skin.skeleton, skin.bindMatrix);
+      mesh.frustumCulled = false;
+      skin.parent!.add(mesh);
+      this.covers.push({ mesh, side: i, local, lift });
+    });
+  }
+
+  /** `open` 0..1: płat idzie za ramieniem i chowa się w barku, gdy spod niego wysunie się pełne skrzydło. */
+  private liftCovers(open: number): void {
+    const left = 1 - THREE.MathUtils.smoothstep(open, 0.06, 0.24);
+    // Dwie pierwsze klatki rysują płaty w punkcie, żeby shader nie przyciął przy pierwszym machnięciu.
+    const warming = this.coverWarm > 0;
+    if (warming) this.coverWarm--;
+    for (const { mesh, side, local, lift } of this.covers) {
+      mesh.visible = warming || (open > 0.001 && left > 0);
+      if (!mesh.visible) continue;
+      const at = turnAt.copy(this.pivot);
+      const out = side === 0 ? 1 : -1;
+      at.x *= out;
+      const size = warming && open <= 0.001 ? 0 : left;
+      lift.value.copy(local).invert()
+        .multiply(move.makeTranslation(at.x, at.y, at.z))
+        // Tylko część obrotu ramienia: pełny wystawiałby z boku postrzępione rogi płata.
+        .multiply(spin.compose(origin, raised.identity().slerp(this.wings.lift[side]!, 0.22), scaled.setScalar(size)))
+        .multiply(move.makeTranslation(-at.x, -at.y, -at.z))
+        .multiply(local);
+    }
   }
 
   /** Wczytuje model raz i zwraca fabrykę kaczek o różnym wyglądzie. */
   static async load(config: ModelConfig): Promise<(look: DuckLook) => DuckView> {
-    const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(config.url);
+    const [gltf, wings, back] = await Promise.all([
+      new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(config.url), loadWings(),
+      config.plumage === 'hen' ? new THREE.TextureLoader().loadAsync('/assets/back.webp') : null,
+    ]);
+    if (back) {
+      back.flipY = false;
+      back.colorSpace = THREE.SRGBColorSpace;
+    }
+    soften(THREE.AnimationClip.findByName(gltf.animations, config.animations.shake)!, GENTLE);
     gltf.scene.updateMatrixWorld(true);
     // Raz na model: kopie kaczek dzielą siatkę.
-    gltf.scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) openableBill(o, config.mouth); });
-    return (look) => new DuckView(clone(gltf.scene), gltf.animations, config, look);
+    gltf.scene.traverse((o) => {
+      if (!(o instanceof THREE.SkinnedMesh)) return;
+      openableBill(o, config.mouth);
+      splitFolded(o, config.plumage);
+    });
+    return (look) => new DuckView(clone(gltf.scene), gltf.animations, wings, back, config, look);
   }
 
   /** Czubek dzioba: najdalej wysunięty do przodu punkt modelu w pozie spoczynkowej, przypięty do głowy. */
@@ -398,6 +536,7 @@ export class DuckView {
       if (brain.state === 'notice') this.play('quack', 0.08);
       else if (brain.state === 'eat') this.play('eat', 0.08);
       else if (brain.state === 'happy') this.play('shake');
+      else if (brain.state === 'shake') this.play('shake', 0.1);
       else this.play('swim');
     }
     if (brain.state === 'swim') {
@@ -422,7 +561,60 @@ export class DuckView {
     this.paddle(Math.abs(brain.speed), brain.spin, dt);
     this.maneuver(brain.speed, brain.spin, dt);
     this.graze(brain, dt);
+    this.shiver(brain, dt);
     this.carry(brain);
+  }
+
+  /**
+   * Strzepywanie karmy w dwóch częściach: najpierw trzęsie tułowiem z boku na bok, potrząsa głową i mocno
+   * merda ogonem. Potem staje dęba z wyciągniętą szyją, rozkłada skrzydła, kilka razy bije nimi przed
+   * pierś, składa je i opada, merdając ogonem. Od kadłuba rozchodzą się kręgi.
+   */
+  private shiver(brain: DuckBrain, dt: number): void {
+    const t = brain.stateTime;
+    const smooth = THREE.MathUtils.smoothstep;
+    const on = brain.state === 'shake';
+    /** 0..1 między `from` a `to` sekundami strzepywania. */
+    const ramp = (from: number, to: number) => (on ? smooth(t, from, to) : 0);
+    const flap = (from: number, to: number) => (DuckView.wings ? ramp(from, to) : 0);
+    const k = ramp(0.05, 0.25) * (1 - ramp(0.65, 0.95));
+    const rise = flap(0.7, 1.1) * (1 - flap(FLAP_TIME - 0.45, FLAP_TIME - 0.02));
+    const open = flap(0.75, 1.3) * (1 - flap(FLAP_TIME - 0.75, FLAP_TIME - 0.05));
+    const beat = flap(1.2, 1.4) * (1 - flap(FLAP_TIME - 0.85, FLAP_TIME - 0.6));
+    this.shaking = Math.max(k, beat);
+    this.bare.value = THREE.MathUtils.smoothstep(open, 0, 0.2);
+    this.pose.position.y = 0.006 * k + 0.09 * rise;
+    // Skrzydła liczą pozy względem stawu, więc muszą znać wychylenie tułowia z tej klatki.
+    this.wings.pose(open, beat, t - 1.05, -0.85 * rise);
+    this.liftCovers(open);
+    if (!this.shaking && !rise) {
+      this.drip = 0;
+      return;
+    }
+    const wave = (rate: number, shift = 0) => Math.sin(t * Math.PI * 2 * rate + shift);
+    this.pose.rotation.z += wave(5.5) * 0.05 * k;
+    this.pose.rotation.y = wave(5.5, 1.3) * 0.02 * k;
+    const add = (joint: Joint, axis: THREE.Vector3, angle: number) => joint.bone.quaternion.multiply(turn.setFromAxisAngle(axis, angle * k));
+    const { neck1, head, tail } = this.bones;
+    // Staje prawie pionowo na ogonie: pierś z wody, szyja w górę i w przód, dziób dalej poziomo.
+    if (rise) {
+      const { neck2 } = this.bones;
+      this.pose.rotation.x -= (0.85 + 0.05 * wave(4.3) * beat) * rise;
+      neck1.bone.quaternion.multiply(turn.setFromAxisAngle(SIDE, 0.3 * rise));
+      neck2.bone.quaternion.multiply(turn.setFromAxisAngle(SIDE, 0.15 * rise));
+      head.bone.quaternion.multiply(turn.setFromAxisAngle(SIDE, 0.4 * rise));
+      // Po złożeniu skrzydeł merda ogonem.
+      tail.bone.quaternion.multiply(turn.setFromAxisAngle(UP, wave(7) * 0.4 * ramp(FLAP_TIME - 0.6, FLAP_TIME - 0.4) * rise));
+    }
+    add(neck1, FORWARD, -wave(5.5, 0.5) * 0.025);
+    add(head, FORWARD, -wave(5.5, 1) * 0.04);
+    add(head, UP, wave(8) * 0.05);
+    add(tail, UP, wave(9) * 0.25);
+    if ((this.drip -= dt) > 0 || !this.shaking) return;
+    this.drip = 0.12;
+    const a = Math.random() * Math.PI * 2;
+    const at = new THREE.Vector3(brain.position.x + Math.cos(a) * 0.25, 0, brain.position.z + Math.sin(a) * 0.25);
+    this.kicks.push({ at, strength: 0.15 * this.shaking });
   }
 
   /** Podaje grze to, czego potrzebują płatki na grzbiecie. */
@@ -430,7 +622,9 @@ export class DuckView {
     brain.back = this.back;
     brain.tilt.pitch = this.pose.rotation.x;
     brain.tilt.roll = this.pose.rotation.z;
-    brain.gesture = !this.current.isRunning() ? null
+    // Przy strzepywaniu płatki lecą dopiero, gdy ciało już się trzęsie.
+    brain.gesture = brain.state === 'shake' ? (this.shaking > 0.5 ? 'shake' : null)
+      : !this.current.isRunning() ? null
       : this.current === this.actions.shake ? 'shake' : this.current === this.actions.preen ? 'preen' : null;
     this.root.updateMatrixWorld(true);
     this.bones.head.bone.getWorldPosition(mouth);
