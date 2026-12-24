@@ -91,7 +91,7 @@ async function start(): Promise<void> {
     water.refresh(camera, shore);
   };
   const sharpness = () => {
-    const limit = quality.current.maxPixels * (rest > 0 ? 0.4 : 1);
+    const limit = quality.current.maxPixels * (rest > 0 ? 0.7 : 1);
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(limit / (innerWidth * innerHeight))));
     renderer.setSize(innerWidth, innerHeight);
   };
