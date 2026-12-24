@@ -113,12 +113,12 @@ export class DuckView {
         o.material = (o.material as THREE.MeshStandardMaterial).clone();
         o.material.color.multiply(new THREE.Color(...look.tint));
         const vivid = (look.vivid ?? 1).toFixed(2);
-        // Przez otwarty dziób widać jego wnętrze: ciemne, nie dziurę.
-        (o.material as THREE.Material).side = THREE.DoubleSide;
         (o.material as THREE.Material).onBeforeCompile = (shader) => {
-          shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          shader.vertexShader = shader.vertexShader.replace('void main() {', 'attribute float inside;\nvarying float vInside;\nvoid main() {\nvInside = inside;');
+          // Wnętrze otwartego dzioba jest ciemne.
+          shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying float vInside;\nvoid main() {').replace('#include <map_fragment>', `#include <map_fragment>
             diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, ${vivid}), 0.0);
-            if (!gl_FrontFacing) diffuseColor.rgb *= vec3(0.35, 0.2, 0.16);`);
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.35, 0.2, 0.16), vInside);`);
         };
         (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}`;
       }

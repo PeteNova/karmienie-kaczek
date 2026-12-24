@@ -10,8 +10,12 @@ const LEVEL = 0.86;
 export const TILT_MAX = 2.4; // rad: prawie dnem do góry
 /** Płatki trzymają się siebie: zsuwają się dopiero o tyle później niż woda (rad). */
 export const REPOSE = 0.3;
-const TILT_SLOW = 0.7; // rad/s na początku przechylania
-const TILT_FAST = 1.9; // i przy końcu
+// Od razu szybko, żeby coś poleciało bez czekania; blisko pełnego wysypania ostrożnie.
+const TILT_FAST = 2.6; // rad/s na początku przechylania
+const TILT_SLOW = 0.6; // i przy końcu
+/** Krótkie kliknięcie (do tylu sekund) szturcha kubek i zawsze coś z niego wypada. */
+const TAP_TIME = 0.25;
+export const TAP = 8;
 export const MAX_FLOW = 1040; // ziaren/s: cały kubek w ok. 0,5 s
 /** O tyle radianów potrząsanie podbija powierzchnię przy krawędzi. */
 const SHAKE_LIFT = 0.35;
@@ -68,6 +72,8 @@ export class Cup {
   private empty = 0;
   private filling = false;
   private filled = 0;
+  private pressedFor = 0; // jak długo trwa naciśnięcie
+  private poured = false; // czy przy nim coś już wypadło
 
   /**
    * `press`: 0 = puszczony, 1 = przytrzymany (rysik mocniej przyciśnięty daje więcej). `hand` to
@@ -75,8 +81,12 @@ export class Cup {
    */
   update(dt: number, press: number, hand: Point): number {
     if (dt <= 0) return 0;
+    const tapped = press === 0 && this.pressedFor > 0 && this.pressedFor <= TAP_TIME && !this.poured;
+    this.pressedFor = press > 0 ? this.pressedFor + dt : 0;
+    if (press === 0) this.poured = false;
+    const speed = TILT_FAST + (TILT_SLOW - TILT_FAST) * smooth(0.8, 1.7, this.tilt);
     this.tilt = press > 0
-      ? Math.min(TILT_MAX, this.tilt + (TILT_SLOW + (TILT_FAST - TILT_SLOW) * (this.tilt / TILT_MAX)) * press * dt)
+      ? Math.min(TILT_MAX, this.tilt + speed * press * dt)
       : Math.max(0, this.tilt - Math.max(1.2, this.tilt * 6) * dt);
     this.move(dt, hand);
     this.refill(dt, press);
@@ -90,13 +100,14 @@ export class Cup {
       flow += this.shake * (40 + 520 * (this.tilt / TILT_MAX) ** 2);
     }
     this.flow = this.count > 0 ? Math.min(MAX_FLOW, flow) : 0;
-    if (this.flow === 0) {
-      this.part = 0;
-      return 0;
+    let out = tapped ? Math.min(this.count, TAP) : 0;
+    if (this.flow === 0) this.part = 0;
+    else {
+      this.part += this.flow * dt;
+      out = Math.min(this.count, out + Math.floor(this.part));
+      this.part -= Math.floor(this.part);
     }
-    this.part += this.flow * dt;
-    const out = Math.min(this.count, Math.floor(this.part));
-    this.part -= Math.floor(this.part);
+    if (out > 0 && press > 0) this.poured = true;
     this.count -= out;
     return out;
   }

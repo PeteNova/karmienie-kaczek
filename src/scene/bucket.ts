@@ -201,6 +201,7 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
   const calmed = { x: 0, z: 0 };
   let following = false;
   let press = 0;
+  let clicked = false; // naciśnięcie krótsze niż klatka też ma się liczyć
   let clock = 0;
   let idle = 10; // sekundy od ostatniego trzymania
   let swing = 0;
@@ -283,6 +284,7 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
     },
     press(strength) {
       press = strength;
+      clicked = true;
     },
     lift() {
       press = 0;
@@ -304,7 +306,8 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
       const far = Math.max(1, Math.hypot(goal.x, goal.z - CAMERA.z) / 3.5);
       calmed.x = hand.x / far;
       calmed.z = hand.z / far;
-      const out = cup.update(dt, press, calmed);
+      const out = cup.update(dt, press || (clicked ? 1e-9 : 0), calmed);
+      clicked = false;
 
       shown = following || idle < 0.9 ? Math.min(1, shown + dt * 9) : Math.max(0, shown - dt * 5);
       root.visible = shown > 0;

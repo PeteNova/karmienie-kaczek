@@ -1,5 +1,7 @@
 // Modele nie mają szczęki, więc dolna połówka dzioba powstaje przy wczytaniu: trójkąty pod linią dzioba
-// dostają własne wierzchołki i cel odkształcenia „otwarty” (obrót wokół kącika).
+// dostają własne wierzchołki i cel odkształcenia „otwarty” (obrót wokół kącika). Żeby przez otwarty dziób
+// nie było widać na wylot, sam dziób dostaje też ścianki od środka (cecha `inside`). Reszta kaczki zostaje
+// jednostronna: inaczej w odbiciu, uciętym pod taflą, widać środek kadłuba jako pasek na linii wody.
 import * as THREE from 'three';
 
 const GAPE = 0.38; // rad przy pełnym otwarciu
@@ -25,17 +27,30 @@ export function openableBill(skin: THREE.SkinnedMesh, mouth: readonly [number, n
   };
 
   const index = Array.from(geometry.index!.array);
-  const copies = new Map<number, number>(); // wierzchołek -> jego kopia w żuchwie
-  for (let t = 0; t < index.length; t += 3) {
+  // Dokładane wierzchołki: z którego oryginału, czy rusza się z żuchwą i czy to ścianka od środka.
+  const added: { from: number; lower: boolean; inside: boolean }[] = [];
+  const copy = (made: Map<number, number>, v: number, lower: boolean, inside: boolean) => {
+    let to = made.get(v);
+    if (to === undefined) {
+      made.set(v, to = count + added.length);
+      added.push({ from: v < count ? v : added[v - count]!.from, lower, inside });
+    }
+    return to;
+  };
+  const jaw = new Map<number, number>();
+  const lining = new Map<number, number>();
+  const triangles = index.length;
+  for (let t = 0; t < triangles; t += 3) {
     const corners = index.slice(t, t + 3);
     const z = corners.reduce((sum, i) => sum + rest[i]!.z, 0) / 3;
     const y = corners.reduce((sum, i) => sum + rest[i]!.y, 0) / 3;
-    if (z <= z0 || y >= lineY(z) || !corners.every(ofHead)) continue;
-    corners.forEach((i, k) => {
-      if (!copies.has(i)) copies.set(i, count + copies.size);
-      index[t + k] = copies.get(i)!;
-    });
+    if (z <= z0 || !corners.every(ofHead)) continue;
+    const lower = y < lineY(z);
+    if (lower) corners.forEach((v, k) => { index[t + k] = copy(jaw, v, true, false); });
+    // Ta sama ścianka widziana od środka: odwrotna kolejność wierzchołków.
+    for (const k of [0, 2, 1]) index.push(copy(lining, index[t + k]!, lower, true));
   }
+  const total = count + added.length;
 
   // Wszystkie cechy wierzchołków z dołożonymi kopiami (w tych samych typach co w pliku).
   for (const [name, source] of Object.entries(geometry.attributes)) {
@@ -44,31 +59,33 @@ export function openableBill(skin: THREE.SkinnedMesh, mouth: readonly [number, n
     const data = interleaved ? source.data.array : source.array;
     const stride = interleaved ? source.data.stride : size;
     const offset = interleaved ? source.offset : 0;
-    const out = new (data.constructor as new (n: number) => typeof data)((count + copies.size) * size);
+    const out = new (data.constructor as new (n: number) => typeof data)(total * size);
     const put = (to: number, from: number) => {
       for (let k = 0; k < size; k++) out[to * size + k] = data[from * stride + offset + k]!;
     };
     for (let i = 0; i < count; i++) put(i, i);
-    for (const [from, to] of copies) put(to, from);
+    added.forEach(({ from }, i) => put(count + i, from));
     geometry.setAttribute(name, new THREE.BufferAttribute(out, size, source.normalized));
   }
   geometry.setIndex(index);
+  geometry.setAttribute('inside', new THREE.BufferAttribute(Float32Array.from({ length: total }, (_, v) => (v >= count && added[v - count]!.inside ? 1 : 0)), 1));
 
   // Przesunięcia liczone w pozie spoczynkowej i przeniesione z powrotem do układu siatki.
   const bone = skin.skeleton.bones[head]!;
   const toRest = new THREE.Matrix4().copy(skin.matrixWorld).multiply(skin.bindMatrixInverse)
     .multiply(bone.matrixWorld).multiply(skin.skeleton.boneInverses[head]!).multiply(skin.bindMatrix);
   const back = new THREE.Matrix3().setFromMatrix4(toRest.invert());
-  const delta = new Float32Array((count + copies.size) * 3);
+  const delta = new Float32Array(total * 3);
   const move = new THREE.Vector3();
-  for (const [from, to] of copies) {
+  added.forEach(({ from, lower }, i) => {
+    if (!lower) return;
     const p = rest[from]!;
     const angle = GAPE * THREE.MathUtils.smoothstep(p.z, z0, z0 + 0.015);
     const y = p.y - y0;
     const z = p.z - z0;
     move.set(0, y * Math.cos(angle) - z * Math.sin(angle) - y, z * Math.cos(angle) + y * Math.sin(angle) - z).applyMatrix3(back);
-    move.toArray(delta, to * 3);
-  }
+    move.toArray(delta, (count + i) * 3);
+  });
   geometry.morphAttributes.position = [new THREE.BufferAttribute(delta, 3)];
   geometry.morphTargetsRelative = true;
   skin.updateMorphTargets();

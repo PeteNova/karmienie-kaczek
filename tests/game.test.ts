@@ -6,7 +6,7 @@ import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
-import { CAPACITY, Cup, holds, MAX_FLOW, spillAngle, TILT_MAX } from '../src/game/cup.ts';
+import { CAPACITY, Cup, holds, MAX_FLOW, spillAngle, TAP, TILT_MAX } from '../src/game/cup.ts';
 import { Food, MAX_GRAINS, MAX_SPLASHES } from '../src/game/food.ts';
 import { LAYER, restOn, spread } from '../src/game/spread.ts';
 import { aim, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW, type Point } from '../src/game/pond.ts';
@@ -434,4 +434,17 @@ test('stado wyjada cały wysypany kubek, zanim płatki zatoną', () => {
   scatter(food, { x: 0.2, z: -0.6 }, 0.6, CAPACITY);
   run(flock, food, 25);
   assert.equal(food.pellets.length, 0, `zostało ${food.pellets.length}`);
+});
+
+test('kliknięcie wyrzuca parę ziaren, a przytrzymanie sypie szybko', () => {
+  const still = { x: 0, z: 0 };
+  const cup = new Cup();
+  for (let i = 0; i < 5; i++) cup.update(1 / 60, 1, still);
+  assert.equal(cup.update(1 / 60, 0, still), TAP);
+  assert.equal(cup.count, CAPACITY - TAP);
+  assert.equal(cup.update(1 / 60, 0, still), 0, 'jedno kliknięcie, jedna porcja');
+  const held = new Cup();
+  let time = 0;
+  while (!held.update(1 / 60, 1, still) && time < 2) time += 1 / 60;
+  assert.ok(time < 0.35, `pierwsze ziarna po ${time} s`);
 });
