@@ -1,25 +1,48 @@
 import * as THREE from 'three';
 import { GRAVITY, MAX_PELLETS, type Food } from '../game/food.ts';
 
-// Ziarna dobre dla dzikich kaczek: pszenica, jęczmień, łamana kukurydza, groch.
-// [kolor, długość, grubość, x, z, obrót]
-export const GRAINS: [number, number, number, number, number, number][] = [
-  [0xd29a52, 0.036, 0.02, 0, 0, 0.3],
-  [0xe6c27a, 0.042, 0.016, 0.055, 0.03, 1.9],
-  [0xf0ab2a, 0.027, 0.024, -0.05, 0.036, 1.1],
-  [0xe6c27a, 0.04, 0.016, -0.018, -0.058, 2.6],
-  [0x93a24a, 0.02, 0.02, 0.046, -0.04, 0],
-];
+// Płatki owsiane: płaskie, postrzępione, jasne, z ciemniejszą bruzdką wzdłuż.
+export const FLAKE_COLORS = [0xe6d3a8, 0xdcc28e, 0xf0e3c2, 0xcfae76, 0xe9d8b0];
+export const FLAKE_SIZE = 0.021; // połowa długości płatka
+const PER_PORTION = 16;
 
-/** Każda porcja to kilka osobnych ziaren: w locie rozchodzą się od siebie. */
+/** Płatek o połowie długości 1, leżący płasko; lekko wywinięty i nierówny na brzegu. */
+export function flake(): THREE.BufferGeometry {
+  const RIM = 12;
+  const position = [0, 0.06, 0];
+  const color = [0.62, 0.55, 0.45];
+  const index: number[] = [];
+  for (let i = 0; i < RIM; i++) {
+    const a = (i / RIM) * Math.PI * 2;
+    const ragged = 1 + 0.16 * Math.sin(i * 7.3) + 0.08 * Math.sin(i * 3.1 + 1);
+    position.push(Math.cos(a) * ragged, 0.09 * Math.sin(i * 2.4), -Math.sin(a) * ragged * 0.68);
+    // Końce bruzdki (przód i tył) ciemniejsze, boki jasne.
+    const shade = i === 0 || i === RIM / 2 ? 0.75 : 1;
+    color.push(shade, shade, shade);
+    index.push(0, 1 + i, 1 + ((i + 1) % RIM));
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export function flakeMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
+}
+
+/** Każda porcja to garść płatków: w locie rozchodzą się od siebie i trzepoczą. */
 export class PelletView {
   readonly mesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
 
   constructor() {
-    this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAX_PELLETS * GRAINS.length);
+    const total = MAX_PELLETS * PER_PORTION;
+    this.mesh = new THREE.InstancedMesh(flake(), flakeMaterial(), total);
     const color = new THREE.Color();
-    for (let i = 0; i < MAX_PELLETS * GRAINS.length; i++) this.mesh.setColorAt(i, color.setHex(GRAINS[i % GRAINS.length][0]));
+    for (let i = 0; i < total; i++) this.mesh.setColorAt(i, color.setHex(FLAKE_COLORS[i % FLAKE_COLORS.length]));
     this.mesh.count = 0; // bez karmy nic nie rysujemy
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
@@ -28,19 +51,21 @@ export class PelletView {
   update(food: Food, time: number): void {
     let n = 0;
     food.pellets.forEach((p, i) => {
-      GRAINS.forEach(([, long, thick, x, z, turn], g) => {
-        const t = Math.min(p.flight, Math.max(0, p.age - g * 0.015));
+      for (let g = 0; g < PER_PORTION; g++) {
+        const t = Math.min(p.flight, Math.max(0, p.age - g * 0.008));
         const k = t / p.flight;
-        const open = 0.2 + 0.8 * k;
-        const y = k >= 1 ? 0.008 + Math.sin(time * 2 + i + g) * 0.003 : p.from.y + p.velocity.y * t - (GRAVITY * t * t) / 2;
-        this.dummy.position.set(p.from.x + p.velocity.x * t + x * open, y, p.from.z + p.velocity.z * t + z * open);
-        // W locie ziarna koziołkują, na wodzie leżą płasko.
-        this.dummy.rotation.set(k >= 1 ? 0 : i + g + t * 14, turn + i * 2.3, 0);
-        if (t > 0) this.dummy.scale.set(long, thick, thick);
-        else this.dummy.scale.setScalar(0);
+        const landed = k >= 1;
+        // Płatki porcji leżą w nieregularnej kępce (złoty kąt).
+        const angle = g * 2.4 + i;
+        const radius = 0.078 * Math.sqrt((g + 0.5) / PER_PORTION) * (0.25 + 0.75 * k);
+        const flutter = landed ? 0 : Math.sin(t * 22 + g * 1.7) * 0.02 * Math.sin(k * Math.PI);
+        const y = landed ? 0.004 + Math.sin(time * 2 + i + g) * 0.002 : p.from.y + p.velocity.y * t - (GRAVITY * t * t) / 2;
+        this.dummy.position.set(p.from.x + p.velocity.x * t + Math.cos(angle) * radius + flutter, y, p.from.z + p.velocity.z * t + Math.sin(angle) * radius);
+        this.dummy.rotation.set(landed ? Math.sin(g * 5) * 0.12 : g + t * 16, angle * 3, landed ? 0 : i + t * 9);
+        this.dummy.scale.setScalar(t > 0 ? FLAKE_SIZE * (0.8 + 0.35 * ((g * 7) % 5) / 4) : 0);
         this.dummy.updateMatrix();
         this.mesh.setMatrixAt(n++, this.dummy.matrix);
-      });
+      }
     });
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;

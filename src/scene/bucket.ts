@@ -1,10 +1,10 @@
-// Drewniane wiaderko z ziarnem, trzymane nad wodą w przestrzeni sceny (dalej = mniejsze).
+// Drewniane wiaderko z płatkami owsianymi, trzymane nad wodą w przestrzeni sceny (dalej = mniejsze).
 // Idzie za myszą, kołysze się, przy rzucie przechyla się i sypie. Przy dotyku i klawiaturze
 // pojawia się na chwilę nad miejscem rzutu.
 import * as THREE from 'three';
 import type { Vec3 } from '../game/food.ts';
 import { clampToPond, type Point } from '../game/pond.ts';
-import { GRAINS } from './pellets.ts';
+import { FLAKE_COLORS, FLAKE_SIZE, flake, flakeMaterial } from './pellets.ts';
 
 const HOVER = 0.5; // wysokość dolnej krawędzi nad wodą
 const R = 0.2; // promień u góry
@@ -72,20 +72,20 @@ function model(): THREE.Group {
   handle.position.y = H * 0.9;
   bucket.add(handle);
 
-  const count = 260;
-  const heap = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 0.6 }), count);
+  // Kopczyk płatków.
+  const count = 900;
+  const heap = new THREE.InstancedMesh(flake(), flakeMaterial(), count);
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
-    const r = (R - 0.028) * Math.sqrt(Math.random());
-    dummy.position.set(Math.cos(a) * r, H * 0.82 + 0.06 * (1 - (r / R) ** 2) + Math.random() * 0.015, Math.sin(a) * r);
-    dummy.rotation.set(Math.random() - 0.5, Math.random() * 6, Math.random() - 0.5);
-    const [hex, long, thick] = GRAINS[Math.floor(Math.random() * GRAINS.length)];
-    dummy.scale.set(long * 0.75, thick * 0.75, thick * 0.75);
+    const r = (R - 0.03) * Math.sqrt(Math.random());
+    dummy.position.set(Math.cos(a) * r, H * 0.78 + 0.08 * (1 - (r / R) ** 2) + Math.random() * 0.02, Math.sin(a) * r);
+    dummy.rotation.set((Math.random() - 0.5) * 1.1, Math.random() * 6, (Math.random() - 0.5) * 1.1);
+    dummy.scale.setScalar(FLAKE_SIZE * (0.85 + Math.random() * 0.4));
     dummy.updateMatrix();
     heap.setMatrixAt(i, dummy.matrix);
-    heap.setColorAt(i, color.setHex(hex));
+    heap.setColorAt(i, color.setHex(FLAKE_COLORS[i % FLAKE_COLORS.length]));
   }
   bucket.add(heap);
   return bucket;
