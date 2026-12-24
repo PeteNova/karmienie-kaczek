@@ -139,7 +139,7 @@ function createMaterials(grain: THREE.Texture) {
         gl_FragColor = vec4(grade(texel.rgb * vColor * daylight(n.y < 0.0 ? -n : n, sunlit(vWorld + vec3(0.0, 0.012, 0.0)), 0.9), 0.0), 1.0);${END}
       }`,
   });
-  /** Głazy: kolor z modelu, ziarno i pęknięcia nałożone z trzech stron, nalot u góry, mokry dół. */
+  /** Głazy: kolor z modelu, ziarno i pęknięcia nałożone z trzech stron; suche, mokre tylko przy wodzie, omszałe od strony cienia. */
   const boulder = (map: THREE.Texture, detail: THREE.Texture, normal: THREE.Texture) => new THREE.ShaderMaterial({
     uniforms: { ...uniforms(map), uDetail: { value: detail }, uNormal: { value: normal } },
     vertexColors: true,
@@ -154,43 +154,30 @@ function createMaterials(grain: THREE.Texture) {
         float grain = dot(texture2D(uDetail, p.zy).rgb * w.x + texture2D(uDetail, p.xz).rgb * w.y + texture2D(uDetail, p.xy).rgb * w.z, vec3(0.333));
         vec2 bx = texture2D(uNormal, p.zy).xy * 2.0 - 1.0, by = texture2D(uNormal, p.xz).xy * 2.0 - 1.0, bz = texture2D(uNormal, p.xy).xy * 2.0 - 1.0;
         vec3 bumped = normalize(n + (vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, by.y) * w.y + vec3(bz, 0.0) * w.z) * 1.1);
-        // Szary kamień z resztką beżu ze zdjęcia; jasne i ciemne ziarna oraz pęknięcia ze skanu skały.
+        // Szary kamień (zieleń ze zdjęcia wygaszona); jasne i ciemne ziarna oraz pęknięcia ze skanu skały.
         vec3 color = texture2D(uMap, vUv2).rgb;
-        color = mix(color, vec3(dot(color, vec3(0.3, 0.59, 0.11))), 0.55);
+        color = mix(color, vec3(dot(color, vec3(0.3, 0.59, 0.11))), 0.9);
         color *= (0.3 + grain * 3.6) * vColor * vec3(1.02, 0.97, 0.9);
         float patchy = texture2D(uDetail, p.xz * 0.23 + p.y * 0.17).g;
-        float green = smoothstep(0.65, 1.05, n.y + (patchy - 0.2) * 1.6);
-        color = mix(color, color * vec3(0.78, 0.9, 0.5), green * 0.6);
-        // Wilgotny, ciemny dół z nierówną granicą i lekkim połyskiem.
-        float edge = vLocal.y + (patchy - 0.22) * 0.25 + (grain - 0.2) * 0.08;
-        float wet = 1.0 - smoothstep(0.15, 0.28, edge);
-        color = mix(color, color * vec3(0.3, 0.29, 0.22), wet);
+        // Wygrzany w słońcu: jaśniejszy i cieplejszy ku górze.
+        color *= mix(vec3(1.0), vec3(1.2, 1.16, 1.08), smoothstep(0.0, 0.25, vWorld.y));
         float sun = sunlit(vWorld + n * 0.014);
         float h = aboveWater(vWorld) - (patchy - 0.22) * 0.06;
-        color = wetColor(color, h);
-        vec3 light = daylight(bumped, sun, mix(0.4, 1.0, smoothstep(0.0, 0.2, vLocal.y)));
-        vec3 view = normalize(cameraPosition - vWorld);
-        float gloss = pow(max(dot(reflect(-uSun, bumped), view), 0.0), 18.0) * sun * (0.015 + wet * 0.12);
-        gl_FragColor = vec4(grade(color * light + gloss + wetGloss(vWorld, bumped, h, sun), vWorld.z), 1.0);${END}
+        // Ciemniejszy tylko tam, gdzie dotyka go woda; bez zielonego nalotu, który ma reszta brzegu.
+        color *= mix(1.0, mix(0.55, 0.72, 1.0 - smoothstep(-0.015, 0.004, h)), 1.0 - smoothstep(0.012, 0.055, h));
+        // Od strony cienia lekki, zamszowy mech: matowy, z postrzępioną granicą, nad linią wody.
+        float away = (1.0 - smoothstep(0.22, 0.75, dot(n, uSun) + (patchy - 0.2) * 0.35 + (grain - 0.2) * 0.3))
+          * (1.0 - smoothstep(0.62, 0.86, n.y)); // wierzch zostaje goły
+        float fuzz = texture2D(uDetail, p.xz * 3.1 + p.y * 2.3).g;
+        float velvet = away * smoothstep(0.035, 0.09, h + (fuzz - 0.2) * 0.08);
+        color = mix(color, vec3(0.15, 0.21, 0.045) * (0.55 + fuzz * 2.2), velvet * 0.8);
+        vec3 light = daylight(normalize(mix(bumped, n, velvet)), sun, mix(0.7, 1.0, smoothstep(0.0, 0.2, vLocal.y)));
+        // Meszek jaśnieje na obrzeżach, jak zamsz.
+        color += vec3(0.08, 0.105, 0.027) * velvet * pow(1.0 - abs(dot(n, normalize(cameraPosition - vWorld))), 2.0);
+        gl_FragColor = vec4(grade(color * light + wetGloss(vWorld, bumped, h, sun), vWorld.z), 1.0);${END}
       }`,
   });
-  const moss = new THREE.ShaderMaterial({
-    uniforms: uniforms(grain),
-    vertexColors: true,
-    side: THREE.DoubleSide,
-    vertexShader: vertex(),
-    fragmentShader: `${FRAGMENT_HEAD}
-      void main() {
-        // Na prawym przednim głazie mech zostaje tylko w paru rzadkich płatkach.
-        if (vWorld.x > 0.0 && vWorld.z > -3.0 && (sin(vWorld.x * 13.0 + sin(vWorld.z * 9.0) * 2.0) + sin(vWorld.z * 15.0 + vWorld.x * 6.0) < 1.25
-            || fract(sin(dot(floor(vWorld.xz * 140.0), vec2(12.9898, 78.233))) * 43758.5453) < 0.45)) discard;
-        // Miękki: światło zawija się dookoła listków.
-        float sun = sunlit(vWorld + uSun * 0.02);
-        vec3 light = vec3(0.4, 0.42, 0.4) + vec3(1.02, 0.89, 0.69) * (0.35 + 0.9 * max(dot(normalize(vNormalW), uSun), 0.0)) * sun;
-        gl_FragColor = vec4(grade(vColor * light, vWorld.z), 1.0);${END}
-      }`,
-  });
-  return { stone, textured, grass, leaf, boulder, moss, time };
+  return { stone, textured, grass, leaf, boulder, time };
 }
 
 /** Kompresja zapisuje wierzchołki w innej skali; shadery liczą plamki i cień przy ziemi w skali modelu. */
@@ -265,8 +252,8 @@ export async function loadScenery(): Promise<Scenery> {
   const vertex = new THREE.Vector3();
   gltf.scene.traverse((source) => {
     if (!(source instanceof THREE.Mesh)) return;
-    // Mech ma to samo ułożenie co głaz, na którym rośnie.
-    const placed = placement[source.name.replace(/^moss_/, '')];
+    // Kępki mchu z pliku pomijamy: głazy stoją suche i gołe.
+    const placed = placement[source.name];
     if (!placed) return;
     // Drobiazgi dna opadają razem z dnem, reszta z dalszego planu znika.
     const onBed = /^(pebble|clod|twig|leaf)/.test(source.name);
@@ -280,7 +267,6 @@ export async function loadScenery(): Promise<Scenery> {
     if (!rows.length) return;
     let material = source.name.startsWith('tuft') ? materials.grass : source.name.startsWith('leaf') ? leaf : materials.stone;
     const map = (source.material as THREE.MeshStandardMaterial).map;
-    if (source.name.startsWith('moss')) material = materials.moss;
     if (map && /^(boulder|grey)/.test(source.name)) {
       material = shared.get(map) ?? materials.boulder(map, rock, rockNormal);
       shared.set(map, material);
