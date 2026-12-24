@@ -1,4 +1,4 @@
-// Ruch rzeczy pływających: niesie je wiatr, popycha czoło kręgu na wodzie i rozsuwa kadłub kaczki,
+// Ruch rzeczy pływających: niesie je wiatr, woda trzyma je przy brzegu (`home`), popycha czoło kręgu na wodzie i rozsuwa kadłub kaczki,
 // a opór wody szybko je wyhamowuje. Płaszczyzna XZ; `places[i * 4]` i `[i * 4 + 1]` to położenie.
 import type { Point } from './pond.ts';
 
@@ -7,6 +7,7 @@ const RING_WIDTH = 0.12;
 const RING_LIFE = 3;
 const HULL = 0.34;
 const DRAG = 1.4; // 1/s
+const SHORE = 0.25; // 1/s²: jak mocno woda odprowadza liść z powrotem do brzegu
 
 export interface Swimmer { position: Point; heading: number; speed: number }
 
@@ -23,7 +24,7 @@ export class Drift {
     if (this.rings.length > 24) this.rings.shift();
   }
 
-  update(dt: number, places: Float32Array, bodies: readonly number[], ducks: readonly Swimmer[], wind: Point): void {
+  update(dt: number, places: Float32Array, bodies: readonly number[], ducks: readonly Swimmer[], wind: Point, home?: Float32Array): void {
     for (const ring of this.rings) ring.age += dt;
     this.rings = this.rings.filter((r) => r.age < RING_LIFE);
     const slow = Math.exp(-DRAG * dt);
@@ -34,6 +35,10 @@ export class Drift {
       // Do prędkości wiatru liść dochodzi stopniowo.
       let vx = wind.x + (v[i * 2]! - wind.x) * slow;
       let vz = wind.z + (v[i * 2 + 1]! - wind.z) * slow;
+      if (home) {
+        vx += (home[i * 2]! - x) * SHORE * dt;
+        vz += (home[i * 2 + 1]! - z) * SHORE * dt;
+      }
       for (const ring of this.rings) {
         const dx = x - ring.x;
         const dz = z - ring.z;

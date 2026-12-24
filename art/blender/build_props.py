@@ -839,6 +839,8 @@ def build_placement():
         zs = near - (near - far) * rng.random(tries) ** 1.5
         xs = rng.uniform(-1, 1, tries) * (0.83 * view_depth(0, zs) * 1.12 + 0.2)
         chance = np.maximum(density_at(xs, zs) ** power * (1 - 0.9 * layout.mud(xs, zs)), 0.03)
+        # W piaszczystych dołkach kamieni jest mniej (dużych najbardziej); tyle samo trafia na resztę dna.
+        chance = chance * (1 - (0.93 if low >= 0.1 else 0.6) * layout.sandy(xs, zs))
         good = (layout.inland(xs, zs) < 0.15) & (rng.random(tries) < chance)
         # Na zdjęciu kamienie leżą kępami: ciasno, a obok luźno z prześwitami mułu.
         clump = np.clip(density_at(xs, zs) * 0.55 + layout.value_noise(xs * 2.1, zs * 2.1, 61) * 0.75, 0, 1)

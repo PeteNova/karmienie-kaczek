@@ -1,4 +1,4 @@
-// Liście na stawie: pływające (gęsto przy brzegach, pojedyncze na środku) i co kilka sekund jeden
+// Liście na stawie: pływające (przy brzegach, na otwartej wodzie tylko wyjątkowo) i co kilka sekund jeden
 // spadający, który zostawia krąg, chwilę pływa i tonie.
 import * as THREE from 'three';
 import { Drift, type Swimmer } from '../game/drift.ts';
@@ -15,17 +15,13 @@ import { EYE } from './view.ts';
 const CLUSTERS: [px: number, py: number, rx: number, ry: number, count: number][] = [
   // lewy brzeg
   [130, 230, 130, 70, 34], [330, 250, 160, 60, 36], [180, 340, 170, 70, 30], [110, 460, 120, 90, 24], [220, 520, 110, 60, 10],
-  [450, 220, 170, 45, 22], [500, 360, 180, 45, 12], [300, 590, 60, 35, 4],
-  // daleki brzeg
-  [640, 165, 220, 30, 24], [1950, 160, 200, 35, 24],
+  [290, 220, 150, 45, 22], [260, 360, 150, 45, 12], [300, 590, 60, 35, 4],
   // prawy brzeg
   [2150, 240, 170, 60, 28], [2330, 330, 140, 80, 26], [2430, 470, 130, 100, 20], [2220, 370, 130, 50, 12],
   [2500, 900, 70, 70, 9], [2520, 1040, 50, 60, 6],
   // pierwszy plan
   [230, 960, 40, 25, 2], [320, 1030, 40, 25, 1], [530, 1230, 30, 20, 1], [200, 1270, 60, 40, 2], [710, 1310, 30, 20, 1],
   [1990, 1075, 40, 25, 1], [2050, 1150, 40, 25, 1], [2000, 1315, 50, 30, 2], [2190, 1240, 40, 30, 1], [2150, 1420, 80, 30, 3],
-  // pojedyncze na otwartej wodzie
-  [1500, 260, 500, 120, 5],
 ];
 
 /** Punkt lustra wody widoczny w pikselu zdjęcia (te same liczby co art/blender/layout.py). */
@@ -126,6 +122,10 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
   let landings = 0;
   const drift = new Drift(count);
   let before = -1;
+  // Miejsce przy brzegu, do którego woda odprowadza liść po fali albo kaczce.
+  const home = new Float32Array(count * 2);
+  const settle = (i: number) => home.set([places[i * 4]!, places[i * 4 + 1]!], i * 2);
+  resting.forEach(settle);
 
   const geometry = leafGeometry();
   const aPlace = new THREE.InstancedBufferAttribute(places, 4).setUsage(THREE.DynamicDrawUsage);
@@ -220,8 +220,13 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
 
   const spawn = (slot: number, now: number) => {
     const i = total + slot;
+    // Liść spada przy brzegu, obok już leżących; na otwartą wodę trafia tylko wyjątkowo.
+    const near = Math.floor(random() * total) * 4;
+    const stray = random() < 0.03;
     falling[slot] = {
-      born: now, landed: false, x: between(-2.6, 2.6), z: between(-2.8, 0.9), turn: between(0, Math.PI * 2),
+      born: now, landed: false,
+      x: stray ? between(-2, 2) : places[near]! + between(-0.2, 0.2),
+      z: stray ? between(-2.5, 0.5) : places[near + 1]! + between(-0.2, 0.2), turn: between(0, Math.PI * 2),
       order: 0, spin: between(-0.7, 0.7), way: between(0, Math.PI), swing: between(2.2, 3.4), reach: between(0.1, 0.24), speed: between(0.3, 0.45),
     };
     const tile = Math.floor(random() * (random() < 0.7 ? 3 : 8));
@@ -273,6 +278,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
         rise[i] = under;
         places[i * 4] = leaf.x;
         places[i * 4 + 1] = leaf.z;
+        settle(i);
         drift.velocity.fill(0, i * 2, i * 2 + 2);
         // Kręgi na wodzie tylko, gdy trafił w wodę, a nie w inny liść.
         if (under === 0) onLand({ x: leaf.x, z: leaf.z });
@@ -313,7 +319,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     }
     // Lekki prąd z wiatrem, którego kierunek powoli krąży, więc skupiska nie odpływają na stałe.
     const way = now * 0.045;
-    drift.update(dt, places, below(Infinity), ducks, { x: Math.cos(way) * 0.012 * breeze, z: Math.sin(way) * 0.007 * breeze });
+    drift.update(dt, places, below(Infinity), ducks, { x: Math.cos(way) * 0.012 * breeze, z: Math.sin(way) * 0.007 * breeze }, home);
     // Zderzenia tylko między leżącymi na samej wodzie; te na wierzchu jadą po nich.
     const level = below(Infinity).filter((i) => rise[i] === 0);
     spread(places, radius, level);

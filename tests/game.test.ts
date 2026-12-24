@@ -271,3 +271,11 @@ test('krąg i kaczka przesuwają liść, a woda go wyhamowuje', () => {
   drift.update(1 / 60, places, [0], [{ position: { x: pushed - 0.1, z: 0 }, heading: 0, speed: 1 }], still);
   assert.ok(places[0]! > pushed + 0.2 && places[1]! > 0);
 });
+
+test('odepchnięty liść wraca do brzegu', () => {
+  const drift = new Drift(1);
+  const places = new Float32Array([1, 0, 0, 0]);
+  const home = new Float32Array([0, 0]);
+  for (let i = 0; i < 60 * 60; i++) drift.update(1 / 60, places, [0], [], { x: 0, z: 0 }, home);
+  assert.ok(Math.abs(places[0]!) < 0.05);
+});

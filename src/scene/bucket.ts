@@ -1,4 +1,4 @@
-// Drewniane wiaderko z płatkami owsianymi, trzymane nad wodą w przestrzeni sceny (dalej = mniejsze).
+// Blaszany kubek z płatkami owsianymi (w kodzie nadal „bucket”), trzymany nad wodą w przestrzeni sceny (dalej = mniejsze).
 // Idzie za myszą, kołysze się, przy rzucie przechyla się i sypie. Przy dotyku i klawiaturze
 // pojawia się na chwilę nad miejscem rzutu.
 import * as THREE from 'three';
@@ -7,8 +7,8 @@ import { aim, clampToView, POND, VIEW, type Point } from '../game/pond.ts';
 import { FLAKE_COLORS, FLAKE_SIZE, flake, flakeMaterial } from './pellets.ts';
 
 const HOVER = 0.5; // wysokość dolnej krawędzi nad wodą
-const R = 0.2; // promień u góry
-const H = 0.37;
+const R = 0.16; // promień u góry
+const H = 0.33;
 const ASIDE = 0.1; // krawędź, przez którą się sypie, tuż obok miejsca, w które leci ziarno
 const POUR = 2.45; // przechył przy sypaniu: dnem do góry
 const FLAKES = 900;
@@ -17,61 +17,67 @@ export interface Bucket {
   root: THREE.Group;
   follow(x: number, y: number): void;
   release(): void;
-  /** Miejsce na wodzie, nad którym wisi wiaderko trzymane myszą. */
+  /** Miejsce na wodzie, nad którym wisi kubek trzymane myszą. */
   held(): Point | null;
   /** Sypnięcie w miejsce na wodzie: skąd lecą ziarna i jak szybko porusza się ręka. */
   pour(place: Point): { from: Vec3; hand: Point };
   update(dt: number): void;
 }
 
-function wood(): THREE.CanvasTexture {
+/** Blacha: szarość z przebarwieniami, rysami i rdzawymi obiciami. */
+function tin(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
-  canvas.height = 128;
+  canvas.height = 256;
   const g = canvas.getContext('2d')!;
-  for (let stave = 0; stave < 16; stave++) {
-    const tone = Math.random() * 26;
-    g.fillStyle = `rgb(${140 + tone}, ${96 + tone * 0.8}, ${56 + tone * 0.5})`;
-    g.fillRect(stave * 32, 0, 32, 128);
-    for (let i = 0; i < 14; i++) {
-      g.strokeStyle = `rgba(70, 42, 20, ${0.12 + Math.random() * 0.25})`;
-      const x = stave * 32 + 2 + Math.random() * 28;
-      g.beginPath();
-      g.moveTo(x, 0);
-      g.bezierCurveTo(x + 4, 40, x - 4, 90, x + Math.random() * 3, 128);
-      g.stroke();
-    }
-    g.fillStyle = 'rgba(40, 22, 8, 0.6)';
-    g.fillRect(stave * 32, 0, 2, 128);
+  g.fillStyle = '#a4a7a8';
+  g.fillRect(0, 0, 512, 256);
+  const blot = (color: string, x: number, y: number, r: number) => {
+    const fade = g.createRadialGradient(x, y, 0, x, y, r);
+    fade.addColorStop(0, color);
+    fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    g.fillStyle = fade;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  for (let i = 0; i < 90; i++) blot(Math.random() < 0.5 ? 'rgba(60, 62, 66, 0.3)' : 'rgba(215, 218, 220, 0.25)', Math.random() * 512, Math.random() * 256, 8 + Math.random() * 40);
+  // Obicia i rdza głównie przy dnie i pod wywiniętym brzegiem.
+  for (let i = 0; i < 70; i++) blot('rgba(105, 58, 28, 0.6)', Math.random() * 512, Math.random() < 0.65 ? 256 - Math.random() * 30 : Math.random() * 20, 3 + Math.random() * 14);
+  for (let i = 0; i < 160; i++) {
+    g.strokeStyle = `rgba(${Math.random() < 0.5 ? '40, 40, 42' : '230, 232, 235'}, ${0.15 + Math.random() * 0.3})`;
+    const x = Math.random() * 512;
+    const y = Math.random() * 256;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.random() * 22 - 11, y + Math.random() * 6 - 3);
+    g.stroke();
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
-/** Model z dnem w y = 0 i krawędzią w y = H. */
+/** Blaszany kubek z uchem jak z westernu; dno w y = 0, krawędź w y = H, ucho po stronie +x. */
 function model(): THREE.Group {
-  const bucket = new THREE.Group();
-  const map = wood();
-  const side = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 1.5, roughness: 0.75, side: THREE.DoubleSide });
-  const staves = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.78, H, 32, 1, true), side);
-  staves.position.y = H / 2;
-  const bottom = new THREE.Mesh(new THREE.CircleGeometry(R * 0.78, 32), side);
-  bottom.rotation.x = Math.PI / 2;
-  bucket.add(staves, bottom);
+  const mug = new THREE.Group();
+  const map = tin();
+  const metal = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 0.6, roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide });
+  // Profil: zaokrąglone dno i prawie proste ścianki, lekko rozchylone ku górze.
+  const profile = [[0.001, 0.012], [R * 0.8, 0.012], [R * 0.9, 0], [R * 0.95, 0.025], [R * 0.93, H * 0.5], [R, H]]
+    .map(([x, y]) => new THREE.Vector2(x, y));
+  mug.add(new THREE.Mesh(new THREE.LatheGeometry(profile, 40), metal));
 
-  const metal = new THREE.MeshStandardMaterial({ color: 0x7d8186, roughness: 0.4, metalness: 0.55 });
-  for (const [y, r] of [[H, R], [H * 0.72, R * 0.945], [H * 0.18, R * 0.82]]) {
-    const hoop = new THREE.Mesh(new THREE.TorusGeometry(r, 0.009, 8, 48), metal);
-    hoop.rotation.x = Math.PI / 2;
-    hoop.position.y = y;
-    bucket.add(hoop);
-  }
-  // Pałąk odchylony do tyłu, żeby nie zasłaniał ziarna.
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(R, 0.008, 8, 48, Math.PI), metal);
-  handle.rotation.set(-1.05, Math.PI / 2, 0, 'YXZ');
-  handle.position.y = H * 0.9;
-  bucket.add(handle);
+  const edge = new THREE.MeshStandardMaterial({ color: 0x45474b, roughness: 0.35, metalness: 0.6 });
+  // Gruby, ciemny, wywinięty brzeg.
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.012, 10, 48), edge);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = H;
+  mug.add(rim);
+  // Ucho: płaski pasek blachy wygięty w pętlę.
+  const loop = new THREE.CatmullRomCurve3([[0.95, 0.86], [1.42, 0.88], [1.62, 0.62], [1.45, 0.3], [0.91, 0.2]]
+    .map(([x, y]) => new THREE.Vector3(x! * R, y! * H, 0)));
+  const ear = new THREE.Mesh(new THREE.TubeGeometry(loop, 32, 0.014, 10), metal);
+  ear.scale.z = 2.2;
+  mug.add(ear);
 
   // Kopczyk płatków.
   const count = FLAKES;
@@ -89,13 +95,13 @@ function model(): THREE.Group {
     heap.setMatrixAt(i, dummy.matrix);
     heap.setColorAt(i, color.setHex(FLAKE_COLORS[i % FLAKE_COLORS.length]));
   }
-  bucket.add(heap);
-  return bucket;
+  mug.add(heap);
+  return mug;
 }
 
 export function createBucket(pick: (x: number, y: number) => Point): Bucket {
-  // root: nad miejscem rzutu; nod pochyla ku kamerze, żeby było widać ziarno; turn obraca wiaderko
-  // tak, by stało po stronie środka stawu i sypało na zewnątrz; lean przechyla je przez krawędź.
+  // root: nad miejscem rzutu; nod pochyla ku kamerze, żeby było widać ziarno; turn obraca kubek
+  // tak, by stał po stronie środka stawu i sypał na zewnątrz; lean przechyla go przez krawędź.
   const root = new THREE.Group();
   const nod = new THREE.Group();
   const turn = new THREE.Group();
@@ -128,7 +134,7 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
     POND.cx - p.x + Math.cos(VIEW.yaw) * 0.8,
   );
 
-  /** Gdzie zawisnąć, sypiąc w `p`: obok, ale tak daleko od boków kadru, żeby wiaderko było widać. */
+  /** Gdzie zawisnąć, sypiąc w `p`: obok, ale tak daleko od boków kadru, żeby było widać kubek. */
   const beside = (p: Point) => clampToView({ x: p.x + Math.cos(angle) * ASIDE, z: p.z - Math.sin(angle) * ASIDE }, 0.85);
 
   const jump = (p: Point) => {
@@ -187,7 +193,7 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
         root.position.x += (at.x - root.position.x) * follow;
         root.position.z += (at.z - root.position.z) * follow;
       }
-      // Wahadło: ruch w bok kołysze wiaderkiem, potem gaśnie.
+      // Wahadło: ruch w bok kołysze kubkiem, potem gaśnie.
       spin += (-swing * 80 - spin * 6 + (following ? hand.x : 0) * 2.2) * dt;
       swing = THREE.MathUtils.clamp(swing + spin * dt, -0.7, 0.7);
       const pouring = poured < 0.45 ? 1 : 0;

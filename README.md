@@ -56,7 +56,7 @@ ustawić na stałe w ustawieniach rodzica.
 ## Karmienie
 
 Karmić można na całej widocznej wodzie, także daleko w głębi (tam płatki są trochę powiększone).
-Po kliknięciu wiaderko przechyla się dnem do góry w stronę wskazanego miejsca. Karma nie spada na
+Po kliknięciu blaszany kubek przechyla się dnem do góry w stronę wskazanego miejsca. Karma nie spada na
 kamienie, trawę ani gałęzie.
 
 ## Dla rodzica

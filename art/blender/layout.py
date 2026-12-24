@@ -97,6 +97,14 @@ def tussock(x, z):
     return total
 
 
+def sandy(x, z):
+    """0..1: piaszczyste dołki. Woda wymywa drobny materiał ze wzniesień (zostają kamienie) i składa go w zagłębieniach."""
+    x, z = np.asarray(x, float), np.asarray(z, float)
+    around = sum(height(x + 0.5 * math.cos(a), z + 0.5 * math.sin(a)) for a in np.arange(8) * math.tau / 8) / 8
+    ragged = (value_noise(x * 5, z * 5, 61) - 0.5) * 0.022 + (value_noise(x * 14, z * 14, 62) - 0.5) * 0.01
+    return smooth(0.008, 0.04, around - height(x, z) + ragged) * (1 - smooth(-0.3, 0.1, inland(x, z)))
+
+
 def height(x, z):
     """Rzeźba: łagodne dno z zagłębieniami, płycizny przy brzegach, brzegi w głębi kadru."""
     x, z = np.asarray(x, float), np.asarray(z, float)
