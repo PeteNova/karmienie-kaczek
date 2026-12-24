@@ -1,7 +1,7 @@
 // Stado: każde ziarno (kępkę) „rezerwuje” jedna kaczka, reszta się przygląda; kaczki się rozpychają.
 import { DuckBrain } from './duck-brain.ts';
 import type { Food, Pellet } from './food.ts';
-import { clampToPond, type Point } from './pond.ts';
+import type { Point } from './pond.ts';
 
 export const MIN_DISTANCE = 0.87;
 const CLUSTER = 0.25;
@@ -75,8 +75,8 @@ export class Flock {
         const push = (MIN_DISTANCE - d) * Math.min(1, dt * 6);
         const pa = (push * weight(a)) / total;
         const pb = (push * weight(b)) / total;
-        a.position = clampToPond({ x: a.position.x - nx * pa, z: a.position.z - nz * pa }, 0.55);
-        b.position = clampToPond({ x: b.position.x + nx * pb, z: b.position.z + nz * pb }, 0.55);
+        a.shove({ x: a.position.x - nx * pa, z: a.position.z - nz * pa });
+        b.shove({ x: b.position.x + nx * pb, z: b.position.z + nz * pb });
       }
     }
   }

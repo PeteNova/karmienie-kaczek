@@ -3,14 +3,15 @@
 // pojawia się na chwilę nad miejscem rzutu.
 import * as THREE from 'three';
 import type { Vec3 } from '../game/food.ts';
-import { clampToPond, type Point } from '../game/pond.ts';
+import { aim, clampToView, POND, VIEW, type Point } from '../game/pond.ts';
 import { FLAKE_COLORS, FLAKE_SIZE, flake, flakeMaterial } from './pellets.ts';
 
 const HOVER = 0.5; // wysokość dolnej krawędzi nad wodą
 const R = 0.2; // promień u góry
 const H = 0.37;
 const ASIDE = 0.1; // krawędź, przez którą się sypie, tuż obok miejsca, w które leci ziarno
-const POUR = 1.25; // przechył przy sypaniu
+const POUR = 2.45; // przechył przy sypaniu: dnem do góry
+const FLAKES = 900;
 const SPILL_SPEED = 3.2; // tak gwałtowny ruch wysypuje ziarno bez klikania
 
 export interface Bucket {
@@ -73,8 +74,9 @@ function model(): THREE.Group {
   bucket.add(handle);
 
   // Kopczyk płatków.
-  const count = 900;
+  const count = FLAKES;
   const heap = new THREE.InstancedMesh(flake(), flakeMaterial(), count);
+  heap.name = 'heap';
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
   for (let i = 0; i < count; i++) {
@@ -92,13 +94,20 @@ function model(): THREE.Group {
 }
 
 export function createBucket(pick: (x: number, y: number) => Point): Bucket {
-  // root: nad miejscem rzutu; lean obraca się wokół krawędzi, przez którą się sypie.
+  // root: nad miejscem rzutu; nod pochyla ku kamerze, żeby było widać ziarno; turn obraca wiaderko
+  // tak, by stało po stronie środka stawu i sypało na zewnątrz; lean przechyla je przez krawędź.
   const root = new THREE.Group();
+  const nod = new THREE.Group();
+  const turn = new THREE.Group();
   const lean = new THREE.Group();
   const body = model();
+  const heap = body.getObjectByName('heap') as THREE.InstancedMesh;
   body.position.set(R, -H, 0);
+  nod.rotation.order = 'YXZ';
   lean.add(body);
-  root.add(lean);
+  turn.add(lean);
+  nod.add(turn);
+  root.add(nod);
   root.visible = false;
 
   const goal = { x: 0, z: 0 };
@@ -112,17 +121,29 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
   let swing = 0;
   let spin = 0;
   let shown = 0;
+  let angle = 0; // kierunek od krawędzi do reszty wiaderka (obrót wokół pionu)
+
+  /** Kierunek ku środkowi stawu, z lekką przewagą prawej strony ekranu, gdy cel jest na środku. */
+  const facing = (p: Point) => Math.atan2(
+    -(POND.cz - p.z - Math.sin(VIEW.yaw) * 0.8),
+    POND.cx - p.x + Math.cos(VIEW.yaw) * 0.8,
+  );
+
+  /** Gdzie zawisnąć, sypiąc w `p`: obok, ale tak daleko od boków kadru, żeby wiaderko było widać. */
+  const beside = (p: Point) => clampToView({ x: p.x + Math.cos(angle) * ASIDE, z: p.z - Math.sin(angle) * ASIDE }, 0.85);
 
   const jump = (p: Point) => {
     goal.x = last.x = p.x;
     goal.z = last.z = p.z;
-    root.position.set(p.x + ASIDE, HOVER, p.z);
+    angle = facing(p);
+    const at = beside(p);
+    root.position.set(at.x, HOVER, at.z);
   };
 
   return {
     root,
     follow(x, y) {
-      const p = clampToPond(pick(x, y));
+      const p = aim(pick(x, y));
       if (!following) jump(p);
       following = true;
       goal.x = p.x;
@@ -132,7 +153,7 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
       following = false;
     },
     pour(place) {
-      const p = clampToPond(place);
+      const p = aim(place);
       if (!following) {
         // Przeciąganie palcem: prędkość z kolejnych sypnięć.
         const swipe = poured < 0.25 && poured > 0.02;
@@ -159,17 +180,23 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
       }
       const follow = Math.min(1, dt * 22);
       if (following) {
-        root.position.x += (goal.x + ASIDE - root.position.x) * follow;
-        root.position.z += (goal.z - root.position.z) * follow;
+        const wanted = facing(goal);
+        angle += Math.atan2(Math.sin(wanted - angle), Math.cos(wanted - angle)) * Math.min(1, dt * 8);
+        const at = beside(goal);
+        root.position.x += (at.x - root.position.x) * follow;
+        root.position.z += (at.z - root.position.z) * follow;
       }
       // Wahadło: ruch w bok kołysze wiaderkiem, potem gaśnie.
       spin += (-swing * 80 - spin * 6 + (following ? hand.x : 0) * 2.2) * dt;
       swing = THREE.MathUtils.clamp(swing + spin * dt, -0.7, 0.7);
-      const pouring = poured < 0.32 ? 1 : 0;
+      const pouring = poured < 0.45 ? 1 : 0;
       tilt += (pouring - tilt) * Math.min(1, dt * (pouring ? 16 : 7));
 
       lean.rotation.z = POUR * tilt + swing + Math.sin(clock * 1.7) * 0.03 + tilt * Math.sin(clock * 36) * 0.05;
-      lean.rotation.x = 0.22;
+      nod.rotation.set(0.22, VIEW.yaw, 0);
+      turn.rotation.y = angle - VIEW.yaw;
+      // Płatki wysypują się z wiaderka i po chwili znów je wypełniają.
+      heap.count = Math.round(FLAKES * Math.max(0, 1 - tilt * 1.35));
       body.rotation.y = Math.sin(clock * 1.1) * 0.1;
       root.position.y = HOVER + Math.sin(clock * 2.3) * 0.008;
       root.scale.setScalar(Math.max(0.001, shown));

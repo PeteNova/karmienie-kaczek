@@ -93,7 +93,7 @@ export class DuckView {
         this.play(IDLE[Math.floor(Math.random() * IDLE.length)], 0.3);
       }
     }
-    this.actions.swim.timeScale = 1 + brain.speed * 1.5;
+    this.actions.swim.timeScale = Math.min(2.8, 1 + brain.speed * 1.5);
     this.mixer.update(dt);
   }
 }

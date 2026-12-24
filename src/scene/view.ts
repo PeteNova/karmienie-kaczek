@@ -1,7 +1,8 @@
 // Kamera wersji 2, odtworzona ze zdjęć w art/images; te same liczby ma art/blender/layout.py.
 import * as THREE from 'three';
+import { CAMERA } from '../game/pond.ts';
 
-export const EYE = new THREE.Vector3(0, 2, 3.5);
+export const EYE = new THREE.Vector3(0, CAMERA.y, CAMERA.z);
 const FOV = 50;
 const PITCH = 29;
 const ASPECT = 16 / 9;
@@ -11,7 +12,7 @@ const MIN_HALF_WIDTH = Math.tan(HALF) * ASPECT * 0.7;
 
 /** O tyle stopni w każdą stronę można obrócić widok wokół stawu. */
 export const MAX_YAW = THREE.MathUtils.degToRad(25);
-const PIVOT = new THREE.Vector3(0, 0, -0.75);
+const PIVOT = new THREE.Vector3(0, 0, CAMERA.pivot);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Ustawia kąt i pochylenie. Górna krawędź kadru zostaje w miejscu, w pionie przybywa pierwszego planu. */

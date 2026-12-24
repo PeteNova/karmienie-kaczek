@@ -1,5 +1,5 @@
 // Dotyk, rysik, mysz i klawiatura kończą się tym samym: throwFood(miejsce, ilość).
-import { clampToPond, type Point } from '../game/pond.ts';
+import { aim, type Point } from '../game/pond.ts';
 
 export interface ControlsHost {
   throwFood(place: Point, amount: number): void;
@@ -119,7 +119,7 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     e.preventDefault();
     cursor.release();
     if (e.code in ARROWS) {
-      if (!target) target = clampToPond(host.nearDucks());
+      if (!target) target = aim(host.nearDucks());
       arrows.add(e.code);
       targetIdle = 0;
       host.showTarget(target);
@@ -154,7 +154,7 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     if (!target) return;
     for (const code of arrows) {
       const [dx, dz] = ARROWS[code];
-      target = clampToPond({ x: target.x + dx * 1.4 * dt, z: target.z + dz * 1.4 * dt });
+      target = aim({ x: target.x + dx * 1.4 * dt, z: target.z + dz * 1.4 * dt });
       host.showTarget(target);
     }
     targetIdle = arrows.size ? 0 : targetIdle + dt;

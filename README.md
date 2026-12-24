@@ -47,6 +47,12 @@ a głazy, gałęzie i pień plików z Tripo w `art/source/tripo/` (lista w [ASSE
 Przeciągnij prawym przyciskiem myszy (albo użyj kółka), na tablecie przesuń dwa palce w bok.
 Zakres to 25 stopni w każdą stronę.
 
+## Karmienie
+
+Karmić można na całej widocznej wodzie, także daleko w głębi (tam płatki są trochę powiększone).
+Po kliknięciu wiaderko przechyla się dnem do góry w stronę wskazanego miejsca. Karma nie spada na
+kamienie, trawę ani gałęzie.
+
 ## Dla rodzica
 
 Pełny ekran włącza się po pierwszym kliknięciu, a Esc z niego wychodzi (pełny ekran włączony

@@ -6,20 +6,57 @@ import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { LEVELS, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
 import { Food, MAX_PELLETS } from '../src/game/food.ts';
-import { clampToPond, POND } from '../src/game/pond.ts';
+import { aim, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW } from '../src/game/pond.ts';
 
-const inside = (p: { x: number; z: number }) =>
-  Math.hypot((p.x - POND.cx) / POND.rx, (p.z - POND.cz) / POND.rz) <= 1;
-
-test('rzut poza staw ląduje na wodzie', () => {
-  for (const p of [{ x: 50, z: 50 }, { x: -9, z: 0 }, { x: 0, z: -100 }, { x: NaN, z: 0 }]) {
-    assert.ok(inside(clampToPond(p)), JSON.stringify(p));
+test('rzut poza widok ląduje na widocznej wodzie, a daleki rzut zostaje daleko', () => {
+  for (const p of [{ x: 50, z: 50 }, { x: -90, z: 0 }, { x: 0, z: -100 }, { x: NaN, z: 0 }]) {
+    const at = clampToView(p);
+    assert.ok(at.z <= REACH.near && at.z >= REACH.far && Math.abs(at.x) < 12, JSON.stringify(at));
   }
+  assert.deepEqual(clampToView({ x: 4, z: -7 }), { x: 4, z: -7 });
+  // Po obrocie widoku widać inny kawałek wody.
+  VIEW.yaw = 0.4;
+  const turned = clampToView({ x: -6, z: -7 });
+  VIEW.yaw = 0;
+  assert.deepEqual(clampToView({ x: -6, z: -7 }), { x: -6, z: -7 });
+  assert.ok(Number.isFinite(turned.x) && Number.isFinite(turned.z));
+});
+
+test('karma omija kamienie, a kaczka je opływa i dociera', () => {
+  OBSTACLES.solid = [{ x: 1, z: -0.7, r: 0.5 }];
+  const at = aim({ x: 1.05, z: -0.7 });
+  assert.ok(Math.hypot(at.x - 1, at.z + 0.7) >= 0.79, JSON.stringify(at));
+  assert.deepEqual(keepOut({ x: 3, z: 0 }, OBSTACLES.solid, 0.25), { x: 3, z: 0 });
+  assert.ok(Math.hypot(swimmable({ x: 1.1, z: -0.7 }).x - 1, 0) > 0.5);
+  const food = new Food();
+  const duck = new DuckBrain({ x: -1.5, z: -0.7 });
+  food.throwFood({ x: 3, z: -0.7 }, 1);
+  for (let i = 0; i < 60 * 12 && !duck.eaten; i++) {
+    food.update(1 / 60, () => {});
+    duck.update(1 / 60, food);
+    assert.ok(Math.hypot(duck.position.x - 1, duck.position.z + 0.7) > 0.6);
+  }
+  OBSTACLES.solid = [];
+  assert.equal(duck.eaten, 1);
+});
+
+test('kaczka wydostaje się z kąta między kamieniami', () => {
+  // Półokrąg kamieni otwarty w lewo, a karma po prawej: płynąc prosto, kaczka wpada w kieszeń.
+  OBSTACLES.solid = [-1.4, -0.7, 0, 0.7, 1.4].map((a) => ({ x: 0.4 + Math.cos(a) * 0.9, z: -0.7 + Math.sin(a) * 0.9, r: 0.35 }));
+  const food = new Food();
+  const duck = new DuckBrain({ x: -1.8, z: -0.7 });
+  food.throwFood({ x: 3, z: -0.7 }, 1);
+  for (let i = 0; i < 60 * 12 && !duck.eaten; i++) {
+    food.update(1 / 60, () => {});
+    duck.update(1 / 60, food);
+  }
+  OBSTACLES.solid = [];
+  assert.equal(duck.eaten, 1, JSON.stringify(duck.position));
 });
 
 test('jeden rzut w dowolne miejsce kończy się jedzeniem', () => {
   const places = [];
-  for (let x = -4; x <= 4; x += 0.5) for (let z = -3.5; z <= 2; z += 0.5) places.push({ x, z });
+  for (let x = -8; x <= 8; x += 1) for (let z = -10; z <= 2; z += 1) places.push({ x, z });
   for (const place of places) {
     const food = new Food();
     const duck = new DuckBrain();
@@ -49,7 +86,7 @@ const run = (flock: Flock, food: Food, seconds: number, each: () => void = () =>
 };
 
 test('stado zjada jedno ziarno rzucone w dowolne miejsce', () => {
-  for (let x = -4; x <= 4; x += 1) for (let z = -3.5; z <= 2; z += 1) {
+  for (let x = -8; x <= 8; x += 2) for (let z = -10; z <= 2; z += 2) {
     const food = new Food();
     const flock = new Flock();
     food.throwFood({ x, z }, 1);

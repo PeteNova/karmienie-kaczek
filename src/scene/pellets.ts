@@ -1,3 +1,4 @@
+import { CAMERA, VIEW } from '../game/pond.ts';
 import * as THREE from 'three';
 import { GRAVITY, MAX_PELLETS, type Food } from '../game/food.ts';
 
@@ -50,19 +51,24 @@ export class PelletView {
 
   update(food: Food, time: number): void {
     let n = 0;
+    // Kamera po obrocie; dalsze płatki są większe, żeby dziecko widziało, gdzie poleciały.
+    const reach = CAMERA.z - CAMERA.pivot;
+    const eyeX = Math.sin(VIEW.yaw) * reach;
+    const eyeZ = CAMERA.pivot + Math.cos(VIEW.yaw) * reach;
     food.pellets.forEach((p, i) => {
+      const far = Math.min(2.6, Math.max(1, Math.hypot(p.target.x - eyeX, p.target.z - eyeZ) / 4.5));
       for (let g = 0; g < PER_PORTION; g++) {
         const t = Math.min(p.flight, Math.max(0, p.age - g * 0.008));
         const k = t / p.flight;
         const landed = k >= 1;
         // Płatki porcji leżą w nieregularnej kępce (złoty kąt).
         const angle = g * 2.4 + i;
-        const radius = 0.078 * Math.sqrt((g + 0.5) / PER_PORTION) * (0.25 + 0.75 * k);
+        const radius = 0.078 * far * Math.sqrt((g + 0.5) / PER_PORTION) * (0.25 + 0.75 * k);
         const flutter = landed ? 0 : Math.sin(t * 22 + g * 1.7) * 0.02 * Math.sin(k * Math.PI);
         const y = landed ? 0.004 + Math.sin(time * 2 + i + g) * 0.002 : p.from.y + p.velocity.y * t - (GRAVITY * t * t) / 2;
         this.dummy.position.set(p.from.x + p.velocity.x * t + Math.cos(angle) * radius + flutter, y, p.from.z + p.velocity.z * t + Math.sin(angle) * radius);
         this.dummy.rotation.set(landed ? Math.sin(g * 5) * 0.12 : g + t * 16, angle * 3, landed ? 0 : i + t * 9);
-        this.dummy.scale.setScalar(t > 0 ? FLAKE_SIZE * (0.8 + 0.35 * ((g * 7) % 5) / 4) : 0);
+        this.dummy.scale.setScalar(t > 0 ? FLAKE_SIZE * far * (0.8 + 0.35 * ((g * 7) % 5) / 4) : 0);
         this.dummy.updateMatrix();
         this.mesh.setMatrixAt(n++, this.dummy.matrix);
       }

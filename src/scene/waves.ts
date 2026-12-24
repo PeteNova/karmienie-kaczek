@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 
 /** Obszar symulacji w płaszczyźnie XZ (metry). Przy krawędziach fale są wygaszane. */
-export const WAVE_AREA = { x: -6, z: -8, width: 12, depth: 11 };
-const SIZE = { x: 576, y: 528 };
+export const WAVE_AREA = { x: -10, z: -12, width: 20, depth: 15 };
+const SIZE = { x: 720, y: 540 };
 const CELL = WAVE_AREA.width / SIZE.x;
 const STEP = 1 / 60;
 const SPEED = 0.55; // m/s

@@ -278,7 +278,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
           texture2D(uWaves, grid + vec2(0.0, texel.y)).r - texture2D(uWaves, grid - vec2(0.0, texel.y)).r
         ) / (2.0 * texel * vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)}));
         if (grid.x < 0.0 || grid.x > 1.0 || grid.y < 0.0 || grid.y > 1.0) wake = vec2(0.0);
-        wake = clamp(wake, -0.18, 0.18);
+        // W głębi drobne kręgi łagodnieją, żeby nie iskrzyły.
+        wake = clamp(wake, -0.18, 0.18) * (1.0 - 0.55 * smoothstep(7.0, 14.0, away));
         slope += wake;
         vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
         vec3 view = normalize(cameraPosition - vWorld);

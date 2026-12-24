@@ -1,4 +1,4 @@
-import { clampToPond, type Point } from './pond.ts';
+import { aim, type Point } from './pond.ts';
 
 export const MAX_PELLETS = 60;
 export const GRAVITY = 9.81;
@@ -30,7 +30,7 @@ export class Food {
    * ruch, tym więcej ziarna wylatuje, leci dalej w tym kierunku i rozsypuje się szerzej.
    */
   throwFood(place: Point, amount: number, from?: Vec3, hand: Point = { x: 0, z: 0 }): void {
-    const center = clampToPond(place);
+    const center = aim(place);
     const speed = Math.min(5, Math.hypot(hand.x, hand.z));
     const carry = speed > 0 ? speed / Math.hypot(hand.x, hand.z) : 0;
     const count = Math.max(1, Math.min(8, Math.round(amount * (1 + 0.4 * speed))));
@@ -42,7 +42,7 @@ export class Food {
       // Szybka ręka także lekko podrzuca.
       const up = speed * 0.3 * this.random() - 0.15;
       const flight = (up + Math.sqrt(up * up + 2 * GRAVITY * start.y)) / GRAVITY;
-      const target = clampToPond({
+      const target = aim({
         x: center.x + Math.cos(angle) * radius + hand.x * carry * 0.22,
         z: center.z + Math.sin(angle) * radius + hand.z * carry * 0.22,
       });
@@ -51,7 +51,8 @@ export class Food {
         from: start,
         velocity: { x: (target.x - start.x) / flight, y: up, z: (target.z - start.z) / flight },
         flight,
-        age: -i * 0.035,
+        // Z wiaderka pierwsze płatki lecą, gdy zdąży się przechylić.
+        age: -i * 0.035 - (from ? 0.1 : 0),
         landed: false,
       });
     }

@@ -224,6 +224,9 @@ export interface Scenery {
   root: THREE.Group;
   /** Przekroje kamieni i pni na poziomie wody: odbijają się od nich fale. */
   rocks: Rock[];
+  /** To, czego kaczki i karma unikają: kamienie i kępy trawy oraz (tylko karma) gałęzie. */
+  solid: Rock[];
+  twigs: Rock[];
   update(time: number): void;
 }
 
@@ -253,6 +256,9 @@ export async function loadScenery(): Promise<Scenery> {
   const scale = new THREE.Vector3();
   const matrix = new THREE.Matrix4();
   const rocks: Rock[] = [];
+  const tufts: Rock[] = [];
+  const twigs = new Map<string, Rock>();
+  const vertex = new THREE.Vector3();
   gltf.scene.traverse((source) => {
     if (!(source instanceof THREE.Mesh)) return;
     // Mech ma to samo ułożenie co głaz, na którym rośnie.
@@ -291,6 +297,29 @@ export async function loadScenery(): Promise<Scenery> {
       }
     }
     add(source, material, rows, material === materials.grass);
+    if (source.name.startsWith('tuft')) {
+      source.geometry.computeBoundingBox();
+      const box = source.geometry.boundingBox!;
+      for (let i = 0; i < rows.length; i += STRIDE) {
+        const r = 0.2 * (box.max.x - box.min.x + box.max.z - box.min.z) * rows[i + 7]!;
+        if (r > 0.08) tufts.push({ x: rows[i]!, z: rows[i + 2]!, r });
+      }
+    }
+    if (/^(branch|log)/.test(source.name)) {
+      // Gałąź jest długa i rozłożysta: zbieramy kratki, w których wystaje nad wodę.
+      const points = source.geometry.getAttribute('position');
+      for (let i = 0; i < rows.length; i += STRIDE) {
+        const row = rows.slice(i, i + STRIDE);
+        matrix.compose(position.fromArray(row, 0), rotation.fromArray(row, 3), scale.fromArray(row, 7));
+        for (let j = 0; j < points.count; j += 3) {
+          vertex.fromBufferAttribute(points, j).applyMatrix4(matrix);
+          if (vertex.y < -0.05 || vertex.y > 0.5) continue;
+          const x = Math.round(vertex.x / 0.3) * 0.3;
+          const z = Math.round(vertex.z / 0.3) * 0.3;
+          twigs.set(`${x.toFixed(1)} ${z.toFixed(1)}`, { x, z, r: 0.18 });
+        }
+      }
+    }
   });
   function add(source: THREE.Mesh, material: THREE.ShaderMaterial, rows: number[], moves: boolean): void {
     const count = rows.length / STRIDE;
@@ -313,5 +342,5 @@ export async function loadScenery(): Promise<Scenery> {
   }
   // Symulacja bierze pod uwagę tylko największe.
   rocks.sort((a, b) => b.r - a.r);
-  return { root, rocks, update: (time) => { materials.time.value = time; } };
+  return { root, rocks, solid: [...rocks, ...tufts], twigs: [...twigs.values()], update: (time) => { materials.time.value = time; } };
 }

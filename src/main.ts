@@ -5,7 +5,7 @@ import { Demo } from './game/demo.ts';
 import { Flock } from './game/flock.ts';
 import { Quality } from './game/quality.ts';
 import { Food } from './game/food.ts';
-import { POND, type Point } from './game/pond.ts';
+import { OBSTACLES, POND, VIEW, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
 import { DuckView } from './scene/duck.ts';
 import { loadFloating } from './scene/floating.ts';
@@ -33,6 +33,8 @@ async function start(): Promise<void> {
   const [terrain, scenery, male, female] = await Promise.all([
     loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.female),
   ]);
+  OBSTACLES.solid = scenery.solid;
+  OBSTACLES.twigs = scenery.twigs;
   const scene = new THREE.Scene();
   scene.add(terrain, scenery.root);
   // Cienie i nieruchomy obraz powstają raz, zanim na wodzie pojawi się coś ruchomego.
@@ -77,7 +79,14 @@ async function start(): Promise<void> {
   let rest = 0; // ile jeszcze sekund do powrotu pełnej ostrości po obrocie
   const SETTLE = 0.3;
   /** Po obrocie kamery nieruchomy obraz i odbicie brzegu trzeba narysować od nowa. */
+  /** Karmić można tam, gdzie widać wodę, więc gra musi znać aktualny kadr. */
+  const framed = () => {
+    VIEW.yaw = yaw;
+    VIEW.pitch = -camera.rotation.x;
+    VIEW.tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+  };
   const view = (shore = true) => {
+    framed();
     still.refresh(camera);
     water.refresh(camera, shore);
   };
