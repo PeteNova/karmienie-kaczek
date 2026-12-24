@@ -46,14 +46,14 @@ async function start(): Promise<void> {
 
   const pellets = new PelletView();
   const flock = new Flock();
-  // Kolejność jak w Flock: cztery kaczory i dwie samice, każda trochę inna.
+  // Kolejność jak w Flock: cztery samice i dwa kaczory, każda kaczka trochę inna.
   const ducks = [
-    male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 2.1, gloss: true }),
     female({ size: 0.98, tint: [1.1, 1.06, 1.02] }),
-    male({ size: 0.94, tint: [1.6, 1.58, 1.55], vivid: 2.1, gloss: true }),
+    male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 1.7 }),
     female({ size: 0.92, tint: [1.22, 1.14, 1.02] }),
-    male({ size: 1.04, tint: [1.3, 1.28, 1.26], vivid: 2.1, gloss: true }),
-    male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 2.1, gloss: true }),
+    male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 1.7 }),
+    female({ size: 0.95, tint: [1.0, 0.97, 0.95] }),
+    female({ size: 1.01, tint: [1.16, 1.1, 1.08] }),
   ];
   const food = new Food();
   const marker = new THREE.Mesh(
@@ -219,8 +219,7 @@ async function start(): Promise<void> {
     scenery.update(time);
     updateControls(dt);
     if (demo.update(dt) && settings.demo && !panel.open()) pour(demoPlace(), 2);
-    const spill = bucket.update(dt);
-    if (spill && !panel.open()) pour(spill, 1);
+    bucket.update(dt);
     food.update(dt, splash);
     flock.update(dt, food);
     flock.ducks.forEach((brain, i) => {

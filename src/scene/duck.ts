@@ -12,45 +12,6 @@ export interface DuckLook {
   tint: [number, number, number];
   /** Nasycenie barw: 1 = jak w teksturze. */
   vivid?: number;
-  /** Kaczor: gładsze pióra i opalizująca zielona głowa. */
-  gloss?: boolean;
-}
-
-/**
- * Zielona głowa krzyżówki to barwa strukturalna: warstwy melanosomów i keratyny w promykach piór odbijają
- * wąski zakres światła (Stavenga i in. 2017, doi 10.1098/rsif.2017.0407). Jak w każdej cienkiej warstwie
- * ten zakres przesuwa się ku niebieskiemu, gdy światło pada i jest oglądane bardziej z boku, a poza
- * kierunkiem odbicia zostaje prawie czarna melanina. Liczby (545 nm na wprost, współczynnik załamania 1,7)
- * są przybliżone.
- */
-function iridescence(shader: { fragmentShader: string }): void {
-  shader.fragmentShader = shader.fragmentShader
-    .replace('void main() {', `
-      /** Barwa odbicia przy kącie o cosinusie c między okiem a normalną warstw. */
-      vec3 featherColor(float c) {
-        float wave = 545.0 * sqrt(1.0 - (1.0 - c * c) / (1.7 * 1.7));
-        vec3 band = (vec3(wave) - vec3(610.0, 540.0, 455.0)) / vec3(42.0, 42.0, 45.0);
-        float violet = (wave - 420.0) / 25.0;
-        return exp(-band * band) + vec3(0.35 * exp(-violet * violet), 0.0, 0.0);
-      }
-      void main() {`)
-    .replace('#include <map_fragment>', `#include <map_fragment>
-      // Pióra głowy to te wyraźnie zielone na teksturze; pod barwą strukturalną jest ciemna melanina.
-      float feather = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) / max(diffuseColor.g, 0.001) * 2.5 - 0.35, 0.0, 1.0);
-      float grain = clamp(diffuseColor.g * 5.0, 0.35, 1.0); // zostawia rysunek piórek
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.004, 0.012, 0.008), feather * 0.9);`)
-    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-      {
-        vec3 eye = normalize(vViewPosition);
-        vec3 sunward = directionalLights[0].direction;
-        vec3 halfway = normalize(sunward + eye);
-        // Od słońca: tylko w okolicy kierunku lustrzanego. Od nieba: słabiej, ku brzegom sylwetki fiolet.
-        float facing = clamp(dot(normal, eye), 0.0, 1.0);
-        vec3 shine = featherColor(dot(eye, halfway)) * pow(max(dot(normal, halfway), 0.0), 9.0)
-            * smoothstep(0.0, 0.25, dot(normal, sunward)) * 0.85
-          + featherColor(facing) * (0.05 + 0.13 * facing + 0.12 * pow(1.0 - facing, 2.0));
-        totalEmissiveRadiance += shine * feather * grain;
-      }`);
 }
 
 export class DuckView {
@@ -70,14 +31,11 @@ export class DuckView {
         o.material = (o.material as THREE.MeshStandardMaterial).clone();
         o.material.color.multiply(new THREE.Color(...look.tint));
         const vivid = (look.vivid ?? 1).toFixed(2);
-        const gloss = look.gloss ? 1 : 0;
-        if (look.gloss) (o.material as THREE.MeshStandardMaterial).roughness *= 0.55;
         (o.material as THREE.Material).onBeforeCompile = (shader) => {
           shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
             diffuseColor.rgb = max(mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, ${vivid}), 0.0);`);
-          if (gloss) iridescence(shader);
         };
-        (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}-${gloss}`;
+        (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}`;
       }
     });
     this.root.add(model);

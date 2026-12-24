@@ -38,7 +38,7 @@ wystające z wody. Zamiast lightmap brzegu: obraz dna i światło w wierzchołka
 
 **Zmiana 2026-12-23, wersja 2.0 (decyzje użytkownika):** scena odwzorowuje zdjęcie
 `art/images/scene_2.jpeg`: kamieniste dno, brzegi, głazy, gałęzie i pień (część z Tripo),
-6 kaczek (4 kaczory, 2 samice). Wymagania bez zmian: co najmniej 30 kl./s na UHD 620.
+6 kaczek (2 kaczory, 4 samice). Wymagania bez zmian: co najmniej 30 kl./s na UHD 620.
 
 **Zmiana 2026-12-24 (decyzja użytkownika):** bez dalekiego brzegu i trawy, w głębi kadru
 głęboka woda z odbiciami drzew; widok można obracać o 25 stopni w każdą stronę.
@@ -57,7 +57,7 @@ Wszystkie urządzenia wywołują jedną akcję: `rzućKarmę(miejsce, ilość)`.
 Sprawdzone rozwiązania z branży:
 - **Wspomaganie celowania:** rzut poza staw ląduje w najbliższym miejscu na wodzie.
 - **Jeden przycisk:** sama spacja wystarcza do całej zabawy.
-- **Tryb demonstracyjny:** po 20 s bezczynności ziarno wpada samo i pokazuje, co robić.
+- **Tryb demonstracyjny:** po 20 s bezczynności ziarno wpada samo i pokazuje, co robić (domyślnie wyłączony, włącza rodzic).
 - **Ograniczenie powtórzeń:** przytrzymany klawisz sypie równym tempem, bez zalewania sceny.
 - **Blokada rodzicielska:** ustawienia po przytrzymaniu rogu ekranu przez 3 s.
 

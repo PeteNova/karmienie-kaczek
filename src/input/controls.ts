@@ -35,8 +35,8 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
   let target: Point | null = null;
   let targetIdle = 0;
   let penTime = -Infinity;
-  // Prawy przycisk: przeciąganie obraca widok, samo kliknięcie karmi jak lewy.
-  let turning: { x: number; moved: number } | null = null;
+  // Prawy przycisk: przeciąganie obraca widok. Myszą karmi tylko lewy.
+  let turning: { x: number } | null = null;
   const touches = new Map<number, number>();
 
   const amountFor = (e: PointerEvent) => (e.pointerType === 'pen' ? 1 + Math.round(e.pressure * 6) : 3);
@@ -54,7 +54,7 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     if (e.pointerType === 'pen') penTime = performance.now();
     if (isPalm(e) || host.paused()) return;
     if (e.pointerType === 'mouse' && e.button === 2) {
-      turning = { x: e.clientX, moved: 0 };
+      turning = { x: e.clientX };
       return;
     }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -67,7 +67,6 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     if (e.pointerType === 'pen') penTime = performance.now();
     if (turning && e.pointerType === 'mouse') {
       host.rotate(e.clientX - turning.x);
-      turning.moved += Math.abs(e.clientX - turning.x);
       turning.x = e.clientX;
       return;
     }
@@ -88,10 +87,7 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     host.throwFood(host.pick(e.clientX, e.clientY), Math.min(2, amountFor(e)));
   });
   const release = (e: PointerEvent) => {
-    if (turning && e.pointerType === 'mouse' && e.button === 2) {
-      if (turning.moved < 6 && !host.paused()) host.throwFood(host.pick(e.clientX, e.clientY), 3);
-      turning = null;
-    }
+    if (e.pointerType === 'mouse' && e.button === 2) turning = null;
     pointers.delete(e.pointerId);
     touches.delete(e.pointerId);
   };

@@ -12,7 +12,6 @@ const H = 0.37;
 const ASIDE = 0.1; // krawędź, przez którą się sypie, tuż obok miejsca, w które leci ziarno
 const POUR = 2.45; // przechył przy sypaniu: dnem do góry
 const FLAKES = 900;
-const SPILL_SPEED = 3.2; // tak gwałtowny ruch wysypuje ziarno bez klikania
 
 export interface Bucket {
   root: THREE.Group;
@@ -20,8 +19,7 @@ export interface Bucket {
   release(): void;
   /** Sypnięcie w miejsce na wodzie: skąd lecą ziarna i jak szybko porusza się ręka. */
   pour(place: Point): { from: Vec3; hand: Point };
-  /** Zwraca miejsce, gdy gwałtowny ruch sam wysypał trochę ziarna. */
-  update(dt: number): Point | null;
+  update(dt: number): void;
 }
 
 function wood(): THREE.CanvasTexture {
@@ -116,7 +114,6 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
   let following = false;
   let clock = 0;
   let poured = 10; // sekundy od ostatniego sypnięcia
-  let spilled = 10;
   let tilt = 0;
   let swing = 0;
   let spin = 0;
@@ -167,7 +164,6 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
     update(dt) {
       clock += dt;
       poured += dt;
-      spilled += dt;
       shown = following || poured < 0.9 ? Math.min(1, shown + dt * 9) : Math.max(0, shown - dt * 5);
       root.visible = shown > 0;
 
@@ -200,12 +196,6 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
       body.rotation.y = Math.sin(clock * 1.1) * 0.1;
       root.position.y = HOVER + Math.sin(clock * 2.3) * 0.008;
       root.scale.setScalar(Math.max(0.001, shown));
-
-      if (following && spilled > 0.18 && Math.hypot(hand.x, hand.z) > SPILL_SPEED) {
-        spilled = 0;
-        return { x: goal.x, z: goal.z };
-      }
-      return null;
     },
   };
 }
