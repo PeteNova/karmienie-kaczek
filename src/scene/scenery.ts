@@ -7,6 +7,7 @@ import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
 import { deepen, sunk } from './terrain.ts';
 import { LIVE_LAYER } from './still.ts';
+import type { Rock } from './waves.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { WET_GLSL, waterUniforms } from './wet.ts';
 
@@ -221,6 +222,8 @@ function createStoneNoise(size = 256): THREE.DataTexture {
 
 export interface Scenery {
   root: THREE.Group;
+  /** Przekroje kamieni i pni na poziomie wody: odbijają się od nich fale. */
+  rocks: Rock[];
   update(time: number): void;
 }
 
@@ -249,6 +252,7 @@ export async function loadScenery(): Promise<Scenery> {
   const rotation = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const matrix = new THREE.Matrix4();
+  const rocks: Rock[] = [];
   gltf.scene.traverse((source) => {
     if (!(source instanceof THREE.Mesh)) return;
     // Mech ma to samo ułożenie co głaz, na którym rośnie.
@@ -276,6 +280,16 @@ export async function loadScenery(): Promise<Scenery> {
       shared.set(map, material);
     }
     restoreScale(source);
+    if (/^(boulder|grey|stump)/.test(source.name)) {
+      source.geometry.computeBoundingBox();
+      const box = source.geometry.boundingBox!;
+      for (let i = 0; i < rows.length; i += STRIDE) {
+        const [x, y, z] = [rows[i]!, rows[i + 1]!, rows[i + 2]!];
+        const size = rows[i + 7]!;
+        const r = 0.2 * (box.max.x - box.min.x + box.max.z - box.min.z) * size;
+        if (y + box.max.y * size > 0 && y + box.min.y * size < 0 && r > 0.08) rocks.push({ x, z, r });
+      }
+    }
     add(source, material, rows, material === materials.grass);
   });
   function add(source: THREE.Mesh, material: THREE.ShaderMaterial, rows: number[], moves: boolean): void {
@@ -297,5 +311,7 @@ export async function loadScenery(): Promise<Scenery> {
     if (moves) mesh.layers.set(LIVE_LAYER);
     root.add(mesh);
   }
-  return { root, update: (time) => { materials.time.value = time; } };
+  // Symulacja bierze pod uwagę tylko największe.
+  rocks.sort((a, b) => b.r - a.r);
+  return { root, rocks, update: (time) => { materials.time.value = time; } };
 }

@@ -6,8 +6,8 @@ import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
 import { LIVE_LAYER, MIRROR_LAYER, type Still } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
+import { createWaves, WAVE_AREA, type Rock } from './waves.ts';
 
-const RIPPLES = 20;
 const DUCK_SLOTS = 6;
 
 function dataTexture(size: number, pixel: (x: number, y: number) => [number, number]): THREE.DataTexture {
@@ -112,13 +112,16 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
         float leaf = n(vec2(u * 9.0, v * 6.0)), tone = n(vec2(u * 1.7, v * 1.3) + 0.63);
         // Barwy jak opadłe liście: rdza, miedź i ciepły brąz, gdzieniegdzie bursztyn.
         float shade = tint + (tone - 0.5) * 1.2;
-        vec3 foliage = mix(vec3(0.17, 0.062, 0.015), vec3(0.38, 0.12, 0.015), smoothstep(0.1, 0.4, shade));
-        foliage = mix(foliage, vec3(0.56, 0.22, 0.022), smoothstep(0.4, 0.65, shade));
-        foliage = mix(foliage, vec3(0.7, 0.36, 0.05), smoothstep(0.72, 1.0, shade));
+        vec3 foliage = mix(vec3(0.19, 0.045, 0.012), vec3(0.42, 0.095, 0.012), smoothstep(0.1, 0.4, shade));
+        foliage = mix(foliage, vec3(0.6, 0.19, 0.016), smoothstep(0.4, 0.65, shade));
+        foliage = mix(foliage, vec3(0.74, 0.33, 0.04), smoothstep(0.72, 1.0, shade));
         // Kępy liści w dwóch skalach, ciemne prześwity między nimi.
         float fine = n(vec2(u * 17.0, v * 15.0) + 0.17);
         foliage *= (0.3 + 1.35 * smoothstep(0.34, 0.66, leaf)) * (0.65 + 0.7 * smoothstep(0.35, 0.65, fine)) * mix(0.6, 1.25, side);
-        color = mix(color, foliage, crown * smoothstep(0.24, 0.4, leaf + crown * 0.25));
+        // Jesienią korony są przerzedzone: między kępami liści widać niebo.
+        float gaps = smoothstep(0.5, 0.62, n(vec2(u * 5.5, v * 4.2) + 0.83) * 0.65 + n(vec2(u * 15.0, v * 12.0) + 0.29) * 0.35);
+        float holes = gaps * smoothstep(0.1, 0.3, v);
+        color = mix(color, foliage, crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes));
         // Pnie i gałęzie: cienkie ciemne kreski.
         float bend = u + (n(vec2(u * 0.7, v * 0.9)) - 0.5) * 0.07;
         float trunk = smoothstep(0.66, 0.74, n(vec2(bend * 6.5, v * 0.16))) * (1.0 - smoothstep(0.55, 1.25, v)) * crown;
@@ -127,6 +130,27 @@ function createPanorama(renderer: THREE.WebGLRenderer): THREE.Texture {
         float lean = u + (n(vec2(u * 0.9, v * 2.3) + 0.31) - 0.5) * 0.09 + v * 0.05;
         float twig = smoothstep(0.69, 0.73, n(vec2(lean * 13.0, v * 0.35) + 0.55)) * (1.0 - smoothstep(0.35, 0.8, v)) * max(crown, smoothstep(0.55, 0.8, abs(u)));
         color = mix(color, vec3(0.07, 0.045, 0.022), twig * 0.75);
+        // Wysokie pnie z konarami: pionowe kreski przez korony i niebo, które fale łamią w zygzaki.
+        float wood = 0.0;
+        for (int i = 0; i < 11; i++) {
+          float k = float(i);
+          float h = fract(sin(k * 91.7) * 4375.5), h2 = fract(sin(k * 47.3 + 1.0) * 2517.3);
+          float c = -1.55 + k * 0.31 + (h - 0.5) * 0.2;
+          if (abs(c) < 0.2) continue; // środek zostaje dla nieba
+          float top = 0.3 + 0.85 * h2;
+          float x = u - c - (h2 - 0.5) * 0.12 * v - (n(vec2(v * 1.7, h)) - 0.5) * 0.035;
+          float width = (0.007 + 0.012 * h) * (1.0 - 0.7 * v / top);
+          wood = max(wood, (1.0 - smoothstep(width * 0.6, width * 1.6, abs(x))) * step(v, top));
+          // Konary: skośnie w górę na obie strony.
+          for (int j = 0; j < 3; j++) {
+            float from = top * (0.3 + 0.22 * float(j)) + h * 0.07;
+            float dir = mod(k + float(j), 2.0) * 2.0 - 1.0;
+            float along = x * dir;
+            float bough = abs(v - from - along * (0.9 + h));
+            wood = max(wood, (1.0 - smoothstep(0.004, 0.012, bough)) * step(0.0, along) * step(along, 0.05 + 0.09 * h2));
+          }
+        }
+        color = mix(color, mix(vec3(0.11, 0.065, 0.03), vec3(0.3, 0.21, 0.13), smoothstep(0.45, 0.7, n(vec2(u * 3.0, v * 0.5) + 0.4))), wood * mix(0.6, 0.4, crown * (1.0 - holes)));
         // Drugi brzeg tuż nad horyzontem: ciemny pas ziemi i suchych traw.
         float bank = 1.0 - smoothstep(0.045, 0.075, v - (n(vec2(u * 3.0, 0.5)) - 0.5) * 0.06 - (n(vec2(u * 21.0, 0.2)) - 0.5) * 0.02);
         color = mix(color, mix(vec3(0.045, 0.03, 0.014), vec3(0.2, 0.12, 0.035), smoothstep(0.4, 0.65, n(vec2(u * 11.0, v * 14.0)))), bank);
@@ -160,11 +184,9 @@ export interface PondWater {
   update(time: number): void;
 }
 
-export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still): PondWater {
+export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still, rocks: readonly Rock[] = []): PondWater {
+  const waves = createWaves(renderer, rocks);
   const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
-  const move = new Array<number>(DUCK_SLOTS).fill(0);
-  const ripples = Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0));
-  let next = 0;
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const mirror = new THREE.PerspectiveCamera();
@@ -182,13 +204,12 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     uPanorama: { value: createPanorama(renderer) },
     uSlopes: { value: createSlopes() },
     uCaustics: { value: createCaustics() },
-    uRipples: { value: ripples },
+    uWaves: { value: waves.texture() },
     uDucks: { value: ducks },
-    uMove: { value: move },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
-    defines: { RIPPLES, DUCK_SLOTS },
+    defines: { DUCK_SLOTS },
     vertexShader: /* glsl */ `
       varying vec3 vWorld;
       void main() {
@@ -198,13 +219,11 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      uniform sampler2D uColor, uMirror, uLive, uPanorama, uSlopes, uCaustics;
+      uniform sampler2D uColor, uMirror, uLive, uPanorama, uSlopes, uCaustics, uWaves;
       uniform highp sampler2D uDepth;
       uniform vec2 uSize;
       uniform mat4 uInverse, uViewProjection, uMirrorMatrix;
-      uniform vec4 uRipples[RIPPLES];
       uniform vec4 uDucks[DUCK_SLOTS]; // xz oraz kierunek dziobem
-      uniform float uMove[DUCK_SLOTS]; // 0 = stoi, 1 = płynie
       varying vec3 vWorld;
       ${SUN_GLSL}
 
@@ -222,49 +241,40 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
                    + (texture2D(uSlopes, mat2(0.6, 0.8, -0.8, 0.6) * p * 0.61 - uTime * vec2(0.021, 0.016)).rg - 0.502) * 0.035;
         // W głębi drobne fale zlewają się w gładką taflę: bez tego odbicia drzew rwą się w ziarno.
         float reach = smoothstep(3.5, 9.0, length(cameraPosition - vWorld));
-        slope *= mix(1.0, 0.18, reach);
+        // Przy brzegu tafla prawie gładka (porusza ją to, co pływa i spada), w głębi wzburzona.
+        slope *= mix(0.3, 0.9, reach);
         // Wyraźne zmarszczki w poprzek widoku, jak na scene_2.jpeg: kilka ciągów fal o wygiętych grzbietach,
         // w nierównych płatach. Najkrótsze gasną w głębi, zanim zrobią się ziarnem.
         // Wygięcie grzbietów z gładkich sinusów: szum z tekstury łamał je w drobne oczka.
         vec2 warp = vec2(sin(p.x * 2.3 + sin(p.y * 1.1) * 1.7) + 0.6 * sin(p.x * 4.1 - p.y * 0.7),
                          sin(p.x * 1.7 - sin(p.y * 1.9) * 1.4 + 2.0) + 0.6 * sin(p.x * 3.3 + p.y * 1.3));
         float patchy = sin(p.x * 0.9 + p.y * 0.6 + uTime * 0.21) * sin(p.x * 0.5 - p.y * 1.2 - uTime * 0.17);
-        float gust = (0.85 + 0.45 * patchy) * smoothstep(1.0, 3.5, length(cameraPosition - vWorld));
+        float gust = (0.85 + 0.45 * patchy) * mix(0.06, 2.0, smoothstep(3.8, 7.5, length(cameraPosition - vWorld)));
         float away = length(cameraPosition - vWorld);
-        const vec2 W1 = vec2(0.07, 0.998), W2 = vec2(-0.2, 0.98), W3 = vec2(0.33, 0.944);
-        float long1 = cos(dot(p, W1) * 13.0 - uTime * 2.6 + warp.x * 1.5);
-        float long2 = cos(dot(p, W2) * 8.0 - uTime * 2.0 + warp.y * 1.3);
-        float short3 = cos(dot(p, W3) * 22.0 - uTime * 3.4 + (warp.x - warp.y) * 1.6);
-        slope += gust * W1 * long1 * 0.03 * (1.0 - smoothstep(10.0, 22.0, away));
-        slope += gust * W2 * long2 * 0.028 * (1.0 - smoothstep(14.0, 30.0, away));
-        slope += gust * W3 * short3 * 0.017 * (1.0 - smoothstep(7.0, 14.0, away));
+        // Pięć ciągów o różnych długościach i kierunkach; ostrzejsze grzbiety niż w sinusoidzie.
+        const vec2 W1 = vec2(0.07, 0.998), W2 = vec2(-0.26, 0.966), W3 = vec2(0.45, 0.893), W4 = vec2(-0.62, 0.785), W5 = vec2(0.86, 0.51);
+        float a1 = dot(p, W1) * 13.0 - uTime * 2.6 + warp.x * 2.1;
+        float a2 = dot(p, W2) * 8.0 - uTime * 2.0 + warp.y * 1.9;
+        float a3 = dot(p, W3) * 21.0 - uTime * 3.4 + (warp.x - warp.y) * 2.3;
+        float a4 = dot(p, W4) * 16.0 - uTime * 3.0 + warp.y * 2.6;
+        float a5 = dot(p, W5) * 27.0 - uTime * 3.8 + warp.x * 2.8;
+        float near1 = 1.0 - smoothstep(10.0, 24.0, away), near2 = 1.0 - smoothstep(7.0, 15.0, away);
+        slope += gust * W1 * (cos(a1) + 0.3 * cos(2.0 * a1)) * 0.022 * near1;
+        slope += gust * W2 * (cos(a2) + 0.3 * cos(2.0 * a2)) * 0.022 * (1.0 - smoothstep(14.0, 32.0, away));
+        slope += gust * W3 * cos(a3) * 0.015 * near2 * (0.6 + 0.4 * warp.y);
+        slope += gust * W4 * cos(a4) * 0.012 * near1 * (0.6 - 0.4 * warp.x);
+        slope += gust * W5 * cos(a5) * 0.008 * near2;
         float swell = slope.y;
-        for (int i = 0; i < RIPPLES; i++) {
-          vec4 r = uRipples[i];
-          float age = uTime - r.z;
-          if (age < 0.0 || age > 2.5) continue;
-          vec2 d = p - r.xy;
-          float dist = length(d);
-          float front = dist - age * 0.55;
-          if (abs(front) > 0.3) continue;
-          float envelope = exp(-front * front * 60.0) * (1.0 - age / 2.5) * r.w;
-          slope += d / max(dist, 0.001) * sin(front * 26.0) * envelope * 0.16;
-        }
-        // Drobne kręgi tuż przy kadłubie (jak na scene_2.jpeg). U płynącej kaczki gęstnieją i rosną przed
-        // dziobem, a z tyłu prawie znikają.
-        float wave = 0.0;
-        for (int i = 0; i < DUCK_SLOTS; i++) {
-          vec2 d = p - uDucks[i].xy;
-          if (dot(d, d) > 1.0) continue;
-          vec2 own = vec2(dot(d, uDucks[i].zw) * 0.6, dot(d, vec2(-uDucks[i].w, uDucks[i].z)));
-          float dist = length(own);
-          float front = own.x / max(dist, 0.001);
-          float envelope = smoothstep(0.22, 0.3, dist) * (1.0 - smoothstep(0.38, 0.68, dist));
-          envelope *= mix(1.0, 1.3 * smoothstep(-0.6, 0.8, front), uMove[i]);
-          float ring = sin(dist * 58.0 * (1.0 + 0.2 * uMove[i] * front) - uTime * 7.0 + float(i) * 2.0) * envelope;
-          slope += d / max(length(d), 0.001) * ring * 0.055;
-          wave += ring;
-        }
+        // Fale z symulacji: kręgi i ślady tego, co porusza wodę.
+        vec2 grid = (p - vec2(${WAVE_AREA.x.toFixed(1)}, ${WAVE_AREA.z.toFixed(1)})) / vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)});
+        vec2 texel = vec2(1.0) / vec2(textureSize(uWaves, 0));
+        vec2 wake = vec2(
+          texture2D(uWaves, grid + vec2(texel.x, 0.0)).r - texture2D(uWaves, grid - vec2(texel.x, 0.0)).r,
+          texture2D(uWaves, grid + vec2(0.0, texel.y)).r - texture2D(uWaves, grid - vec2(0.0, texel.y)).r
+        ) / (2.0 * texel * vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)}));
+        if (grid.x < 0.0 || grid.x > 1.0 || grid.y < 0.0 || grid.y > 1.0) wake = vec2(0.0);
+        wake = clamp(wake, -0.18, 0.18);
+        slope += wake;
         vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
         vec3 view = normalize(cameraPosition - vWorld);
         vec2 uv = gl_FragCoord.xy / uSize;
@@ -272,7 +282,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // Załamanie: oglądamy dno przesunięte według fali, na płyciźnie prawie wcale.
         vec3 bed = bedAt(uv);
         float deep = clamp(-bed.y, 0.0, 1.6);
-        vec4 shifted = uViewProjection * vec4(bed + vec3(slope.x, 0.0, slope.y) * min(deep, 0.35) * 2.2, 1.0);
+        vec4 shifted = uViewProjection * vec4(bed + vec3(slope.x - wake.x * 0.75, 0.0, slope.y - wake.y * 0.75) * min(deep, 0.35) * 2.2, 1.0);
         vec2 to = shifted.xy / shifted.w * 0.5 + 0.5;
         vec3 hit = bedAt(to);
         // Przesunięcie nie może pokazać tego, co wystaje nad wodę.
@@ -307,10 +317,10 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         ray.y = abs(ray.y);
         vec2 far = vec2(ray.x, ray.y) / max(-ray.z, 0.25);
         // Fale w pionie rozciągają odbicia w pasma.
-        far += slope * vec2(1.2, 2.6);
+        far += vec2(slope.x * 1.6 + slope.y * 0.8, slope.y * 2.4);
         vec3 mirrored = texture2D(uPanorama, vec2(far.x / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, far.y / ${PANORAMA.v.toFixed(1)})).rgb;
         vec4 at = uMirrorMatrix * vec4(vWorld, 1.0);
-        at.xy += slope * at.w * vec2(0.5, 1.1);
+        at.xy += vec2(slope.x * 0.3 + slope.y * 0.18, slope.y * 0.4) * at.w; // słabiej niż drzewa: to przedmioty tuż nad wodą
         vec4 shore = texture2DProj(uMirror, at);
         mirrored = mix(mirrored, shore.rgb / max(shore.a, 0.001), shore.a);
         // Kaczki w odbiciu, rysowane co klatkę tą samą lustrzaną kamerą.
@@ -328,7 +338,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float dim = warm * (1.0 - smoothstep(0.15, 0.6, dot(mirrored, vec3(0.3, 0.6, 0.1))));
         fresnel *= 1.0 - 0.4 * dim;
         color *= 1.0 + 0.9 * dim * smoothstep(3.0, 6.0, away);
-        fresnel = max(fresnel, max(shore.a * 0.4, duck.a * 0.6));
+        fresnel = max(fresnel, max(shore.a * 0.75, duck.a * 0.6));
         // Przy samym brzegu tafla zanika.
         float edge = smoothstep(0.0, 0.035, deep);
         color = mix(color, mirrored, fresnel * mix(0.35, 1.0, edge));
@@ -340,8 +350,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
           color *= 1.0 - 0.42 * exp(-pow(along * along / 0.3 + side * side / 0.1, 2.0));
         }
         // Grzbiety łapią światło nieba, więc kręgi widać także w ciemnym odbiciu.
-        color *= 1.0 + wave * 0.13 * edge;
-        color *= 1.0 + clamp(swell * 5.5, -0.24, 0.3) * edge;
+        color *= 1.0 + clamp(swell * 4.5 + wake.y * 1.6 + wake.x * 0.6, -0.24, 0.32) * edge;
         // Iskry słońca i cienka jasna obwódka wody przy kamieniach i brzegu.
         color += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-view, normal), uSun), 0.0), 600.0) * 2.0;
         color += mirrored * (1.0 - smoothstep(0.0, 0.012, deep)) * smoothstep(0.0, 0.003, deep) * 0.18;
@@ -399,9 +408,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       for (const o of hidden) o.visible = true;
     },
     setDucks(flock) {
+      waves.setDucks(flock);
       ducks.forEach((slot, i) => {
         const d = flock[i];
-        move[i] = d ? THREE.MathUtils.smoothstep(d.speed, 0.02, 0.45) : 0;
         if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
         else slot.set(999, 999, 0, 1);
       });
@@ -419,11 +428,12 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       mirror.layers.set(0);
     },
     ripple(p, strength) {
-      ripples[next]!.set(p.x, p.z, uniforms.uTime.value, strength);
-      next = (next + 1) % RIPPLES;
+      waves.drop(p.x, p.z, strength);
     },
     update(time) {
       uniforms.uTime.value = time;
+      waves.update(time);
+      uniforms.uWaves.value = waves.texture();
     },
   };
 }

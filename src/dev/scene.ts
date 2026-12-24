@@ -23,7 +23,7 @@ if (scenery) scene.add(scenery.root);
 castSunShadows(renderer, scene);
 if (query.has('sucho') || query.has('goly')) waterUniforms.uWater.value = -100;
 const still = createStill(renderer, scene);
-const water = query.has('sucho') || query.has('goly') ? undefined : createPondWater(renderer, scene, still);
+const water = query.has('sucho') || query.has('goly') ? undefined : createPondWater(renderer, scene, still, scenery?.rocks);
 if (water) scene.add(water.mesh);
 const floating = water ? await loadFloating((at) => water.ripple(at, 0.45)) : undefined;
 if (floating) scene.add(floating.mesh);

@@ -38,7 +38,7 @@ async function start(): Promise<void> {
   // Cienie i nieruchomy obraz powstają raz, zanim na wodzie pojawi się coś ruchomego.
   castSunShadows(renderer, scene);
   const still = createStill(renderer, scene);
-  const water = createPondWater(renderer, scene, still);
+  const water = createPondWater(renderer, scene, still, scenery.rocks);
   const floating = await loadFloating((at) => water.ripple(at, 0.45));
   addDuckLights(scene);
 
@@ -46,12 +46,12 @@ async function start(): Promise<void> {
   const flock = new Flock();
   // Kolejność jak w Flock: cztery kaczory i dwie samice, każda trochę inna.
   const ducks = [
-    male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 1.7 }),
+    male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 2.1, gloss: true }),
     female({ size: 0.98, tint: [1.1, 1.06, 1.02] }),
-    male({ size: 0.94, tint: [1.6, 1.58, 1.55], vivid: 1.7 }),
+    male({ size: 0.94, tint: [1.6, 1.58, 1.55], vivid: 2.1, gloss: true }),
     female({ size: 0.92, tint: [1.22, 1.14, 1.02] }),
-    male({ size: 1.04, tint: [1.3, 1.28, 1.26], vivid: 1.7 }),
-    male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 1.7 }),
+    male({ size: 1.04, tint: [1.3, 1.28, 1.26], vivid: 2.1, gloss: true }),
+    male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 2.1, gloss: true }),
   ];
   const food = new Food();
   const marker = new THREE.Mesh(
@@ -171,7 +171,6 @@ async function start(): Promise<void> {
   const timer = new THREE.Timer();
   timer.connect(document);
   let time = 0;
-  const wakes = flock.ducks.map(() => 0);
   let frames = 0;
   const previous = flock.ducks.map((d) => d.state);
   renderer.setAnimationLoop((now) => {
@@ -217,12 +216,6 @@ async function start(): Promise<void> {
         if (brain.state === 'eat') water.ripple(brain.position, 0.8);
         if (brain.state === 'happy' || (brain.state === 'notice' && Math.random() < 0.4)) sound.quack();
         previous[i] = brain.state;
-      }
-      // Ślad na wodzie tylko przy szybszym płynięciu; kręgów jest ograniczona liczba.
-      wakes[i] -= dt;
-      if (brain.speed > 0.3 && wakes[i] <= 0) {
-        water.ripple(brain.position, 0.09);
-        wakes[i] = 0.35;
       }
       ducks[i].update(brain, dt);
     });
