@@ -13,7 +13,7 @@ import { createBucket } from './scene/bucket.ts';
 import { addDuckLights } from './scene/lights.ts';
 import { createPondWater } from './scene/pond-water.ts';
 import { loadScenery } from './scene/scenery.ts';
-import { createStill, LIVE_LAYER, MIRROR_LAYER } from './scene/still.ts';
+import { createStill, LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER } from './scene/still.ts';
 import { castSunShadows } from './scene/sunlight.ts';
 import { loadTerrain } from './scene/terrain.ts';
 import { frameCamera, MAX_YAW } from './scene/view.ts';
@@ -71,7 +71,7 @@ async function start(): Promise<void> {
       o.layers.set(LIVE_LAYER);
       o.layers.enable(MIRROR_LAYER);
     });
-    duck.legs.root.traverse((o) => o.layers.disable(MIRROR_LAYER));
+    for (const o of duck.sunken) o.layers.set(SUNKEN_LAYER);
   }
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);
@@ -185,6 +185,9 @@ async function start(): Promise<void> {
   let time = 0;
   let frames = 0;
   const previous = flock.ducks.map((d) => d.state);
+  // Dziób pod wodą: plusk przy przebiciu tafli i kręgi, dopóki w niej pracuje.
+  const bills = ducks.map(() => ({ under: false, wait: 0 }));
+  const tip = new THREE.Vector3();
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     // Pierwsza klatka potrafi mieć czas sprzed utworzenia zegara, czyli ujemny krok.
@@ -225,16 +228,29 @@ async function start(): Promise<void> {
     flock.update(dt, food);
     flock.ducks.forEach((brain, i) => {
       if (brain.state !== previous[i]) {
-        if (brain.state === 'eat') water.ripple(brain.position, 0.8);
         if (brain.state === 'happy' || (brain.state === 'notice' && Math.random() < 0.4)) sound.quack();
         previous[i] = brain.state;
       }
       ducks[i].update(brain, dt);
+      for (const kick of ducks[i].kicks) water.ripple(kick.at, kick.strength);
+      const bill = bills[i]!;
+      const under = ducks[i].bill(tip).y < 0;
+      bill.wait -= dt;
+      if (under !== bill.under) {
+        water.ripple(tip, 0.8);
+        if (under) sound.splash();
+        bill.under = under;
+        bill.wait = 0.16;
+      } else if (under && bill.wait <= 0) {
+        water.ripple({ x: tip.x + (Math.random() - 0.5) * 0.08, z: tip.z + (Math.random() - 0.5) * 0.08 }, 0.35);
+        bill.wait = 0.16;
+      }
     });
     water.setDucks(flock.ducks);
     pellets.update(food, time);
     // Odbicie kaczek najwyżej co drugą klatkę: różnicy nie widać, a słaba karta zyskuje.
     if (frames % Math.max(2, quality.current.reflectionEvery) === 0) water.reflectDucks();
+    water.renderSunken(camera);
     still.render(camera);
     // Znacznik dla testu wersji produkcyjnej.
     if (frames === 10) document.documentElement.dataset.ready = '1';

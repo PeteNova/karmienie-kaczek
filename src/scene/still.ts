@@ -6,6 +6,8 @@ import * as THREE from 'three';
 export const LIVE_LAYER = 1;
 /** Ruchome, które odbijają się w wodzie (kaczki i karma w locie). */
 export const MIRROR_LAYER = 2;
+/** Zanurzone części kaczek: rysowane do osobnego obrazu, który woda pokazuje przez taflę. */
+export const SUNKEN_LAYER = 3;
 
 export interface Still {
   /** Kolor (liniowy) i głębia nieruchomej sceny; głębia posłuży też wodzie do załamania światła. */

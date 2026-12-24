@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { Point } from '../game/pond.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
-import { LIVE_LAYER, MIRROR_LAYER, type Still } from './still.ts';
+import { LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER, type Still } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { createWaves, WAVE_AREA, type Rock } from './waves.ts';
 
@@ -178,6 +178,8 @@ export interface PondWater {
   /** Krąg na wodzie (dziób, karma). */
   /** Odświeża odbicie kaczek; wołać po przesunięciu stada, przed rysowaniem klatki. */
   reflectDucks(): void;
+  /** Obraz tego, co kaczki mają pod wodą; wołać co klatkę, przed rysowaniem. */
+  renderSunken(camera: THREE.PerspectiveCamera): void;
   /** Położenie kaczek, pod którymi ciemnieje dno. */
   setDucks(ducks: readonly { position: Point; heading: number; speed: number }[]): void;
   ripple(p: Point, strength: number): void;
@@ -189,6 +191,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
   const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const sunken = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const mirror = new THREE.PerspectiveCamera();
   const uniforms = {
     ...sunUniforms,
@@ -200,6 +203,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     uViewProjection: { value: new THREE.Matrix4() },
     uMirror: { value: reflection.texture },
     uLive: { value: live.texture },
+    uSunken: { value: sunken.texture },
     uMirrorMatrix: { value: new THREE.Matrix4() },
     uPanorama: { value: createPanorama(renderer) },
     uSlopes: { value: createSlopes() },
@@ -219,7 +223,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      uniform sampler2D uColor, uMirror, uLive, uPanorama, uSlopes, uCaustics, uWaves;
+      uniform sampler2D uColor, uMirror, uLive, uSunken, uPanorama, uSlopes, uCaustics, uWaves;
       uniform highp sampler2D uDepth;
       uniform vec2 uSize;
       uniform mat4 uInverse, uViewProjection, uMirrorMatrix;
@@ -317,6 +321,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float path = deep * (1.0 + 0.55 / max(view.y, 0.2)) * (1.0 - 0.4 * smoothstep(3.0, 5.0, length(cameraPosition - vWorld)));
         vec3 through = exp(-vec3(0.75, 0.62, 0.95) * path);
         color = color * through + vec3(0.052, 0.05, 0.022) * (1.0 - through);
+        // Zanurzone części kaczek: załamane i pofalowane jak dno, a odbicie i fale niżej kładą się na nich.
+        vec4 under = texture2D(uSunken, mix(uv, to, 0.6) + slope * 0.02);
+        color = mix(color, under.rgb / max(under.a, 0.001) * 1.3, under.a * 0.95);
 
         // Odbicie: drzewa i niebo, a przed nimi brzeg z lustrzanej kamery.
         vec3 ray = reflect(-view, normal);
@@ -381,6 +388,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       if (!shore) return;
 
       reflection.setSize(Math.round(uniforms.uSize.value.x / 2), Math.round(uniforms.uSize.value.y / 2));
+      sunken.setSize(Math.round(uniforms.uSize.value.x / 2), Math.round(uniforms.uSize.value.y / 2));
       live.setSize(Math.round(uniforms.uSize.value.x / 3), Math.round(uniforms.uSize.value.y / 3));
       camera.getWorldDirection(forward);
       mirror.position.set(camera.position.x, -camera.position.y, camera.position.z);
@@ -420,6 +428,17 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
         else slot.set(999, 999, 0, 1);
       });
+    },
+    renderSunken(camera) {
+      const color = renderer.getClearColor(new THREE.Color());
+      const alpha = renderer.getClearAlpha();
+      camera.layers.set(SUNKEN_LAYER);
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(sunken);
+      renderer.clear();
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(color, alpha);
     },
     reflectDucks() {
       const color = renderer.getClearColor(new THREE.Color());

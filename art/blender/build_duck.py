@@ -121,6 +121,17 @@ def rig(duck, spec):
     bones = [("root", Vector((0, 0, water)), None), ("body", Vector((0, 0.02, water)), "root"),
              ("neck1", neck, "body"), ("neck2", mid, "neck1"), ("head", head, "neck2"),
              ("tail", Vector((0, spec["tail"], 0.0)), "body")]
+    # Nogi: wszystko wyraźnie pod brzuchem (wysokości w metrach gry pod linią wody). Kości rusza gra.
+    ys = [v.co.y for v in duck.data.vertices]
+    unit = (max(ys) - min(ys)) / spec["length"]
+    hip, knee = water - 0.04 * unit, water - 0.085 * unit
+    bones += [("legL", Vector((0.04 * unit, 0, hip)), "body"), ("legR", Vector((-0.04 * unit, 0, hip)), "body")]
+    # Stopa: dolne 3,5 cm; kostka tam, gdzie noga w nią przechodzi.
+    ankle = min(v.co.z for v in duck.data.vertices) + 0.035 * unit
+    for side, name in ((1, "footL"), (-1, "footR")):
+        ring = [v.co for v in duck.data.vertices if v.co.x * side > 0 and abs(v.co.z - ankle) < 0.012 * unit]
+        at = sum(ring, Vector()) / len(ring)
+        bones.append((name, Vector((at.x, at.y, ankle)), "leg" + name[-1]))
     for name, at, parent in bones:
         bone = armature.edit_bones.new(name)
         # Wszystkie kości pionowo: X = pochylenie, Y = skręt, Z = przechył.
@@ -147,6 +158,12 @@ def rig(duck, spec):
             "neck1": in_neck * (1 - upper), "neck2": in_neck * upper * (1 - in_head),
             "head": in_neck * upper * in_head, "tail": tail * (1 - in_neck),
         }
+        leg = smooth(hip, knee, v.co.z)
+        weights = {name: w * (1 - leg) for name, w in weights.items()}
+        foot = smooth(ankle + 0.008 * unit, ankle - 0.008 * unit, v.co.z)
+        side = "L" if v.co.x > 0 else "R"
+        weights["leg" + side] = leg * (1 - foot)
+        weights["foot" + side] = leg * foot
         weights["body"] = max(0.0, 1 - sum(weights.values()))
         for name, w in weights.items():
             if w > 0.001:
