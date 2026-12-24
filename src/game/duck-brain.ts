@@ -9,7 +9,14 @@ const BILL_REACH = 0.56;
 const WATCH_DISTANCE = 1.35;
 const EAT_TIME = 0.6;
 const HAPPY_TIME = 0.9;
-const MAX_TURN = 3.5; // rad/s
+// Prędkości prawdziwej krzyżówki: spokojnie ok. 0,3 m/s, do karmy ok. 0,7 m/s.
+const STROLL = 0.25; // m/s
+const HURRY = 0.7; // m/s
+/** Kaczka rozpędza się i wytraca prędkość jak ciało w wodzie, a nie skokiem; tak samo skręca. */
+const ACCELERATION = 1.3; // m/s²
+const BRAKING = 1.6; // m/s²
+const MAX_TURN = 2.4; // rad/s
+const TURN_EASE = 7; // 1/s
 
 export class DuckBrain {
   state: DuckState = 'swim';
@@ -17,6 +24,10 @@ export class DuckBrain {
   position: Point;
   heading = 0.6; // obrót wokół Y; 0 = przodem do kamery (+Z)
   speed = 0;
+  /** Prędkość obrotu (rad/s); dodatnia = w lewo kaczki. */
+  spin = 0;
+  private cruise = 0; // prędkość, do której dąży
+  private wantedSpin = 0;
   /** Sekundy, przez które nurkuje w miejscu (ustawia widok kaczki). */
   tipping = 0;
   /** Płynne schodzenie innym z drogi (liczy stado). */
@@ -59,6 +70,7 @@ export class DuckBrain {
 
   update(dt: number, food: Food): void {
     this.stateTime += dt;
+    this.wantedSpin = 0;
     if (this.food && !food.pellets.includes(this.food)) this.food = null;
 
     if (this.state === 'swim' && this.interest) this.set('curious');
@@ -67,7 +79,7 @@ export class DuckBrain {
 
     switch (this.state) {
       case 'swim': {
-        if ((this.tipping -= dt) > 0) { this.speed = 0; break; }
+        if ((this.tipping -= dt) > 0) { this.cruise = 0; break; }
         if (Math.hypot(this.wander.x - this.position.x, this.wander.z - this.position.z) < 0.25) {
           const a = this.random() * Math.PI * 2;
           const r = Math.sqrt(this.random()) * 0.6;
@@ -75,27 +87,28 @@ export class DuckBrain {
         }
         // Z dalekiej wody wraca żwawiej, żeby nie zniknęła na długo.
         const away = Math.hypot((this.position.x - POND.cx) / POND.rx, (this.position.z - POND.cz) / POND.rz);
-        this.steer(this.wander, dt, 0.22 + Math.min(0.7, Math.max(0, away - 1) * 0.4));
+        this.turnTowards(this.wander, 1.2);
+        this.cruise = Math.min(HURRY, STROLL + Math.max(0, away - 1) * 0.4);
         break;
       }
       case 'curious': {
         const { spot, look, speed } = this.interest!;
         const distance = Math.hypot(spot.x - this.position.x, spot.z - this.position.z);
         // Dopłynęła: stoi i przygląda się. Rusza znów dopiero, gdy wiaderko wyraźnie się odsunie.
-        if (distance > (this.speed > 0 ? 0.15 : 0.4)) {
-          this.turnTowards(spot, dt, 2.5);
-          this.speed = Math.min(speed, 0.1 + distance);
-          this.move(dt);
+        if (distance > (this.cruise > 0 ? 0.15 : 0.4)) {
+          this.turnTowards(spot, 2.5);
+          this.cruise = Math.min(speed, 0.1 + distance);
         } else {
-          this.speed = 0;
-          this.turnTowards(look, dt, 2);
+          this.cruise = 0;
+          this.turnTowards(look, 2);
         }
         break;
       }
       case 'notice': {
+        this.cruise = 0;
         this.food = this.nearest(food);
         if (!this.food) { this.set('swim'); break; }
-        this.turnTowards(this.food.target, dt, 8);
+        this.turnTowards(this.food.target, 8);
         if (this.stateTime >= this.noticeTime) this.set('approach');
         break;
       }
@@ -104,16 +117,17 @@ export class DuckBrain {
         if (!this.food) { this.set('swim'); break; }
         const t = this.food.target;
         const distance = Math.hypot(t.x - this.position.x, t.z - this.position.z);
-        const aligned = this.turnTowards(t, dt, 5);
+        const aligned = this.turnTowards(t, 5);
         const reach = this.watching ? WATCH_DISTANCE : BILL_REACH;
-        if (!this.watching && distance <= reach && this.food.landed) { this.set('eat'); break; }
+        if (!this.watching && aligned && distance <= reach && this.food.landed) { this.set('eat'); break; }
         // Kaczka nie krąży wokół bliskiego ziarna: najpierw się obraca, potem płynie.
-        this.speed = distance > reach * 0.8 && (aligned || distance > 0.6) ? Math.min(2.2, 0.3 + distance) : 0;
-        this.move(dt);
+        // Przed celem zwalnia, żeby dopłynąć dziobem do ziarna, a nie przejechać po nim.
+        const left = distance - reach * 0.8;
+        this.cruise = left > 0 && (aligned || distance > 0.6) ? Math.min(aligned ? HURRY : STROLL, 0.15 + left * 0.9) : 0;
         break;
       }
       case 'eat': {
-        this.speed = 0;
+        this.cruise = 0;
         if (this.stateTime < EAT_TIME / 2) break;
         if (this.food) {
           // Zjada całą kępkę w zasięgu dzioba.
@@ -127,12 +141,16 @@ export class DuckBrain {
         break;
       }
       case 'happy': {
-        this.speed = 0;
+        this.cruise = 0;
         if (food.pellets.length) this.set('notice');
         else if (this.stateTime >= HAPPY_TIME) this.set('swim');
         break;
       }
     }
+    this.spin += (this.wantedSpin - this.spin) * Math.min(1, TURN_EASE * dt);
+    this.heading += this.spin * dt;
+    this.speed += Math.max(-BRAKING * dt, Math.min(ACCELERATION * dt, this.cruise - this.speed));
+    if (this.speed > 0) this.move(dt);
   }
 
   /** Przesunięcie z zewnątrz (rozpychanie w stadzie). */
@@ -140,18 +158,11 @@ export class DuckBrain {
     this.position = this.through > 0 ? p : swimmable(p);
   }
 
-  private turnTowards(target: Point, dt: number, rate: number): boolean {
+  private turnTowards(target: Point, rate: number): boolean {
     const wanted = Math.atan2(target.x - this.position.x, target.z - this.position.z);
     const diff = Math.atan2(Math.sin(wanted - this.heading), Math.cos(wanted - this.heading));
-    const step = diff * Math.min(1, rate * dt);
-    this.heading += Math.max(-MAX_TURN * dt, Math.min(MAX_TURN * dt, step));
+    this.wantedSpin = Math.max(-MAX_TURN, Math.min(MAX_TURN, diff * Math.min(rate, TURN_EASE / 2)));
     return Math.abs(diff) < 0.5;
-  }
-
-  private steer(target: Point, dt: number, speed: number): void {
-    this.turnTowards(target, dt, 1.2);
-    this.speed = speed;
-    this.move(dt);
   }
 
   private move(dt: number): void {

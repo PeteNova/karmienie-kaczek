@@ -30,8 +30,38 @@ function bend({ bone, rest }: Joint, angle: number): void {
   bone.quaternion.copy(rest).multiply(turn.setFromAxisAngle(SIDE, angle));
 }
 
+/** Wychylenie, które dochodzi do celu jak na sprężynie: z lekkim przebiegiem i kołysaniem po ruchu. */
+class Sway {
+  value = 0;
+  private velocity = 0;
+  private readonly rate: number;
+  private readonly damping: number;
+  constructor(rate: number, damping: number) {
+    this.rate = rate;
+    this.damping = damping;
+  }
+  update(target: number, dt: number): number {
+    this.velocity += ((target - this.value) * this.rate ** 2 - 2 * this.damping * this.rate * this.velocity) * dt;
+    return (this.value += this.velocity * dt);
+  }
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
 export class DuckView {
   readonly root = new THREE.Group();
+  /** Przechyły całej kaczki; oś leży na linii wody. */
+  private readonly pose = new THREE.Group();
+  private readonly pitch = new Sway(6, 0.4);
+  private readonly roll = new Sway(6, 0.5);
+  private readonly look = new Sway(7, 0.8);
+  private readonly reach = new Sway(6, 0.7);
+  private readonly rudder = new Sway(9, 0.6);
+  private readonly bones: Record<'neck1' | 'neck2' | 'head' | 'tail', Joint>;
+  private speed = 0;
+  private push = 0; // wygładzone przyspieszenie, m/s²
+  private free = 1; // 1 = szyja wolna, 0 = zajęta animacją (jedzenie, czyszczenie piór)
+  private wag = 9; // sekundy od zatrzymania: kaczka merda wtedy ogonem
   /** Kopie siatek rysowane pod wodą: nie mogą trafić do odbicia. */
   readonly sunken: THREE.Object3D[] = [];
   private readonly legs: { hip: Joint; foot: Joint }[] = [];
@@ -63,7 +93,8 @@ export class DuckView {
         (o.material as THREE.Material).customProgramCacheKey = () => `vivid-${vivid}`;
       }
     });
-    this.root.add(model);
+    this.pose.add(model);
+    this.root.add(this.pose);
     const skins: THREE.SkinnedMesh[] = [];
     model.traverse((o) => { if (o instanceof THREE.SkinnedMesh) skins.push(o); });
     for (const skin of skins) {
@@ -76,6 +107,7 @@ export class DuckView {
       if (!bone) throw new Error(`brak kości ${name} w ${config.url}`);
       return { bone, rest: bone.quaternion.clone() };
     };
+    this.bones = { neck1: joint('neck1'), neck2: joint('neck2'), head: joint('head'), tail: joint('tail') };
     for (const side of ['L', 'R']) this.legs.push({ hip: joint(`leg${side}`), foot: joint(`foot${side}`) });
     this.attachTip(model, skins[0]!);
     this.idleIn = 2 + Math.random() * 12;
@@ -122,9 +154,47 @@ export class DuckView {
     return this.tip.getWorldPosition(out);
   }
 
-  /** Wiosłowanie na przemian: im szybciej płynie, tym częściej i szerzej. */
-  private paddle(speed: number, dt: number): void {
-    this.effort += (Math.min(1, speed / 0.6) - this.effort) * Math.min(1, dt * 5);
+  /**
+   * Ruch ciała przy manewrach, dokładany do animacji: przy ruszaniu dziób idzie w górę i szyja w przód,
+   * przy hamowaniu odwrotnie; w skręcie kaczka się przechyla, patrzy tam, dokąd skręca, i steruje ogonem.
+   * Głowa zostaje przy tym prosto, jak u ptaków. Po zatrzymaniu kaczka merda ogonem.
+   */
+  private maneuver(speed: number, spin: number, dt: number): void {
+    if (dt <= 0) return;
+    this.push += ((speed - this.speed) / dt - this.push) * Math.min(1, dt * 10);
+    if (this.speed >= 0.06 && speed < 0.06) this.wag = 0;
+    this.speed = speed;
+    this.wag += dt;
+    const busy = this.current !== this.actions.swim;
+    this.free += ((busy ? 0 : 1) - this.free) * Math.min(1, dt * 6);
+    const clamp = THREE.MathUtils.clamp;
+
+    const pitch = this.pitch.update(clamp(-this.push * 0.07 - speed * 0.05, -0.13, 0.11), dt);
+    const roll = this.roll.update(clamp(-spin * 0.06, -0.13, 0.13), dt);
+    this.pose.rotation.set(pitch, 0, roll);
+
+    const look = this.look.update(clamp(spin * 0.32, -0.6, 0.6), dt) * this.free;
+    // Szyja wysuwa się z prędkością i lekko pracuje w rytm odepchnięć.
+    const stroke = Math.sin(this.phase * 2) * 0.035 * this.effort;
+    const reach = (this.reach.update(clamp(speed * 0.22 + this.push * 0.12, -0.16, 0.34), dt) + stroke) * this.free;
+    const wag = Math.sin(this.wag * 26) * 0.3 * Math.exp(-this.wag * 2.6);
+    const tail = this.rudder.update(clamp(-spin * 0.16, -0.35, 0.35), dt) + wag;
+    const add = (joint: Joint, axis: THREE.Vector3, angle: number) => joint.bone.quaternion.multiply(turn.setFromAxisAngle(axis, angle));
+    const { neck1, neck2, head, tail: rump } = this.bones;
+    add(neck1, UP, look * 0.25);
+    add(neck1, SIDE, reach);
+    add(neck2, UP, look * 0.35);
+    add(neck2, SIDE, -reach * 0.35);
+    add(head, UP, look * 0.4);
+    add(head, SIDE, -reach * 0.65 - pitch * this.free);
+    add(head, FORWARD, -roll * this.free);
+    add(rump, UP, tail);
+    add(rump, SIDE, clamp(this.push * 0.12, -0.2, 0.1));
+  }
+
+  /** Wiosłowanie na przemian: im szybciej płynie, tym częściej i szerzej; w skręcie mocniej nogą zewnętrzną. */
+  private paddle(speed: number, spin: number, dt: number): void {
+    this.effort += (Math.min(1, speed / 0.6 + Math.abs(spin) * 0.3) - this.effort) * Math.min(1, dt * 5);
     this.phase += dt * Math.PI * 2 * (0.45 + 1.5 * this.effort);
     // Pływanie, nie chód: nogi pracują za środkiem ciała, odepchnięcie jest krótkie, powrót długi i miękki.
     // Biodro i udo rusza się mało, większość pracy robi staw skokowy. W miejscu kaczka podkurcza nogi
@@ -141,7 +211,8 @@ export class DuckView {
       const fold = pushing ? 0 : Math.sin(Math.PI * t);
       // W spoczynku: co kilka sekund jedna noga robi powolny, słaby ruch.
       const idle = Math.max(0, Math.sin(this.phase * 0.23 + i * Math.PI)) ** 6 * 0.45;
-      const work = Math.max(go, idle);
+      const outer = THREE.MathUtils.clamp(1 + (i ? 1 : -1) * spin * 0.35, 0.35, 1.25); // skręt w lewo pcha prawa noga
+      const work = Math.max(Math.min(1, go * outer), idle);
       const swing = THREE.MathUtils.lerp(1.1, 0.25 + 0.55 * back, work); // dodatni kąt: stopa z tyłu
       bend(hip, swing);
       // Na boki przy odepchnięciu.
@@ -154,7 +225,10 @@ export class DuckView {
       // Środek odepchnięcia: tu płetwa rusza wodę najmocniej.
       const kicking = pushing && t > 0.4;
       if (kicking && !this.pushed[i] && work > 0.15) {
-        this.kicks.push({ at: foot.bone.getWorldPosition(new THREE.Vector3()), strength: 0.12 + 0.35 * work });
+        // Tylko w miejscu: krąg zostaje tam, gdzie powstał, więc za płynącą kaczką rozchodziłby się obok
+        // niej. Gdy płynie, wodę porusza sam kadłub.
+        const strength = (0.12 + 0.35 * work) * (1 - Math.min(1, speed / 0.25)) ** 2;
+        if (strength > 0.03) this.kicks.push({ at: foot.bone.getWorldPosition(new THREE.Vector3()), strength });
       }
       this.pushed[i] = kicking;
     });
@@ -192,8 +266,12 @@ export class DuckView {
     }
     // Szybkie odtwarzanie kołysało kadłubem na boki; tempo płynięcia widać po nogach.
     this.actions.swim.timeScale = Math.min(1.3, 1 + brain.speed * 0.25);
+    // Mikser nie zapisuje kości, której poza się nie zmieniła, więc najpierw trzeba cofnąć własny dodatek.
+    for (const { bone, rest } of Object.values(this.bones)) bone.quaternion.copy(rest);
     this.mixer.update(dt);
+    for (const { bone, rest } of Object.values(this.bones)) rest.copy(bone.quaternion);
     this.kicks.length = 0;
-    this.paddle(brain.speed, dt);
+    this.paddle(brain.speed, brain.spin, dt);
+    this.maneuver(brain.speed, brain.spin, dt);
   }
 }

@@ -6,9 +6,9 @@ import { swimmable, type Point } from './pond.ts';
 
 /** Role od najśmielszej: kiedy rusza, jak szybko płynie i jak blisko podpływa. Reszta stada nie reaguje. */
 const ROLES = [
-  { after: 0.6, speed: 1.1, distance: 0.85 },
-  { after: 2.4, speed: 0.45, distance: 1.3 },
-  { after: 4, speed: 0.38, distance: 1.7 },
+  { after: 0.6, speed: 0.6, distance: 0.85 },
+  { after: 2.4, speed: 0.4, distance: 1.3 },
+  { after: 4, speed: 0.33, distance: 1.7 },
   { after: 7.5, speed: 0.28, distance: 2.2 },
 ];
 const PATIENCE = 12; // po tylu sekundach bez karmy kaczka odpuszcza

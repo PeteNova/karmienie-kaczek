@@ -291,7 +291,8 @@ try {
       const start = Date.now();
       await act(1366, 768);
       const reacted = await run('game.food.pellets.length + game.flock.eaten > 0');
-      while (Date.now() - start < 12000 && !(await run('game.flock.eaten > 0'))) await sleep(100);
+      // Najdalsza woda jest ok. 11 m od kaczek, a płyną najwyżej 0,7 m/s.
+      while (Date.now() - start < 25000 && !(await run('game.flock.eaten > 0'))) await sleep(100);
       const eaten = await run('game.flock.eaten');
       failed ||= !reacted || !eaten;
       console.log(`${name}: reakcja=${reacted} zjedzone=${eaten} po ${((Date.now() - start) / 1000).toFixed(1)} s`);

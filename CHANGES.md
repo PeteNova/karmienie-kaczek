@@ -2,6 +2,29 @@
 
 ## 2026-12-24
 
+Początek wersji 2.1: woda i ruch kaczek.
+
+**Nowe**
+- Kaczki poruszają ciałem przy manewrach: przy ruszaniu unoszą pierś i wysuwają szyję, w skręcie przechylają się, patrzą tam, dokąd płyną, i sterują ogonem, a po zatrzymaniu nim merdają.
+- W skręcie kaczka mocniej wiosłuje zewnętrzną nogą.
+
+**Zmienione**
+- Kaczki pływają w naturalnym tempie: spokojnie ok. 0,25 m/s, do karmy do 0,7 m/s (wcześniej do 2,2). Rozpędzają się, hamują i skręcają płynnie. Do dalekiej karmy płyną przez to wyraźnie dłużej.
+- Fale biegną jak na prawdziwej wodzie: długie szybciej niż krótkie. Kręgi, ślady kaczek i odbicia tworzą jedną taflę i nakładają się na siebie.
+- Gałęzie i kamienie rozpraszają słabe fale tylko wtedy, gdy wieje.
+
+**Poprawione**
+- Ślad „V” wychodzi od piersi kaczki od razu po ruszeniu, trzyma się jej i stopniowo się wydłuża.
+- Po ruszeniu kaczki nie zostaje krąg ze środkiem w miejscu startu, a płynąca kaczka nie zostawia za sobą kręgów od nóg.
+
+**Sprawdzone:** testy 22/22, kompilacja i budowanie bez błędów. Ślad i kręgi porównane z położeniem kaczek na seriach klatek. Wszystkie sześć sposobów karmienia działa; po rzucie na daleki skraj wody pierwszy kęs był po 19 s, po bliskim po 1,4–4,2 s. Kl./s: 60 przy 1366×768, 37 przy 1920×1080, 60 przy 768×1024 (pojedynczy pomiar). Przy 1920×1080 nowa woda nie jest wolniejsza od poprzedniej.
+
+**Niesprawdzone:** ruch wody i kaczek na oko w dłuższej grze, prawdziwy tablet, dotyk i rysik, dźwięk.
+
+Do commita: e9606af
+
+## 2026-12-24
+
 Po dzienniku od wersji 2.0.
 
 **Nowe**

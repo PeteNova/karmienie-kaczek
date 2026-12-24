@@ -311,8 +311,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         vec2 grid = (p - vec2(${WAVE_AREA.x.toFixed(1)}, ${WAVE_AREA.z.toFixed(1)})) / vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)});
         vec2 texel = vec2(1.0) / vec2(textureSize(uWaves, 0));
         vec2 wake = vec2(
-          dot(texture2D(uWaves, grid + vec2(texel.x, 0.0)).rb, vec2(1.0)) - dot(texture2D(uWaves, grid - vec2(texel.x, 0.0)).rb, vec2(1.0)),
-          dot(texture2D(uWaves, grid + vec2(0.0, texel.y)).rb, vec2(1.0)) - dot(texture2D(uWaves, grid - vec2(0.0, texel.y)).rb, vec2(1.0))
+          texture2D(uWaves, grid + vec2(texel.x, 0.0)).r - texture2D(uWaves, grid - vec2(texel.x, 0.0)).r,
+          texture2D(uWaves, grid + vec2(0.0, texel.y)).r - texture2D(uWaves, grid - vec2(0.0, texel.y)).r
         ) / (2.0 * texel * vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)}));
         if (grid.x < 0.0 || grid.x > 1.0 || grid.y < 0.0 || grid.y > 1.0) wake = vec2(0.0);
         // W głębi drobne kręgi łagodnieją, żeby nie iskrzyły.

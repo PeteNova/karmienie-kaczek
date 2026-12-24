@@ -6,8 +6,8 @@ import type { Point } from './pond.ts';
 
 export const MIN_DISTANCE = 0.87;
 const CLUSTER = 0.25;
-const LOOK_AHEAD = 0.45; // na tyle sekund naprzód
-const PUSH = 2.2; // prędkość rozchodzenia się przy pełnym nałożeniu, m/s
+const LOOK_AHEAD = 0.8; // na tyle sekund naprzód
+const PUSH = 0.9; // prędkość rozchodzenia się przy pełnym nałożeniu, m/s
 const STARTS: Point[] = [
   { x: -1.6, z: -1.1 }, { x: 0, z: -1.7 }, { x: 1.7, z: -0.8 }, { x: -1.1, z: 0.3 }, { x: 0.9, z: 0.4 }, { x: 0.1, z: -0.5 },
 ];

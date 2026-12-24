@@ -56,6 +56,26 @@ test('kaczka wydostaje się z kąta między kamieniami', () => {
   assert.equal(duck.eaten, 1, JSON.stringify(duck.position));
 });
 
+/** Tyle sekund wystarcza, żeby dopłynąć w naturalnym tempie i zjeść. */
+const patience = (d: number) => 5 + d / 0.6;
+
+test('kaczka płynie w naturalnym tempie, rozpędza się i hamuje płynnie', () => {
+  const food = new Food();
+  const duck = new DuckBrain({ x: -2.5, z: -0.7 });
+  food.throwFood({ x: 2.5, z: -0.7 }, 1);
+  let fastest = 0;
+  for (let i = 0; i < 60 * 20; i++) {
+    const { speed, heading } = duck;
+    food.update(1 / 60, () => {});
+    duck.update(1 / 60, food);
+    fastest = Math.max(fastest, duck.speed);
+    assert.ok(Math.abs(duck.speed - speed) < 0.03, `skok prędkości: ${speed} -> ${duck.speed}`);
+    assert.ok(Math.abs(duck.heading - heading) < 0.045, 'skok kierunku');
+  }
+  assert.ok(fastest > 0.6 && fastest <= 0.7, String(fastest));
+  assert.equal(duck.eaten, 1);
+});
+
 test('jeden rzut w dowolne miejsce kończy się jedzeniem', () => {
   const places = [];
   for (let x = -8; x <= 8; x += 1) for (let z = -10; z <= 2; z += 1) places.push({ x, z });
@@ -64,7 +84,8 @@ test('jeden rzut w dowolne miejsce kończy się jedzeniem', () => {
     const duck = new DuckBrain();
     food.throwFood(place, 1);
     let time = 0;
-    while (duck.eaten === 0 && time < 12) {
+    const limit = patience(Math.hypot(place.x - duck.position.x, place.z - duck.position.z));
+    while (duck.eaten === 0 && time < limit) {
       food.update(1 / 60, () => {});
       duck.update(1 / 60, food);
       time += 1 / 60;
@@ -92,7 +113,7 @@ test('stado zjada jedno ziarno rzucone w dowolne miejsce', () => {
     const food = new Food();
     const flock = new Flock();
     food.throwFood({ x, z }, 1);
-    run(flock, food, 8);
+    run(flock, food, patience(Math.min(...flock.ducks.map((d) => Math.hypot(x - d.position.x, z - d.position.z)))));
     assert.equal(flock.eaten, 1, `nie zjadły: ${x}, ${z}`);
   }
 });
