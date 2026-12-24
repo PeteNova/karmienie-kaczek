@@ -225,7 +225,7 @@ async function start(): Promise<void> {
     if (demo.update(dt) && settings.demo && !panel.open()) pour(demoPlace(), 2);
     bucket.update(dt);
     food.update(dt, splash);
-    flock.update(dt, food);
+    flock.update(dt, food, panel.open() ? null : bucket.held());
     flock.ducks.forEach((brain, i) => {
       if (brain.state !== previous[i]) {
         if (brain.state === 'happy' || (brain.state === 'notice' && Math.random() < 0.4)) sound.quack();

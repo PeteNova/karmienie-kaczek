@@ -17,6 +17,8 @@ export interface Bucket {
   root: THREE.Group;
   follow(x: number, y: number): void;
   release(): void;
+  /** Miejsce na wodzie, nad którym wisi wiaderko trzymane myszą. */
+  held(): Point | null;
   /** Sypnięcie w miejsce na wodzie: skąd lecą ziarna i jak szybko porusza się ręka. */
   pour(place: Point): { from: Vec3; hand: Point };
   update(dt: number): void;
@@ -148,6 +150,9 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
     },
     release() {
       following = false;
+    },
+    held() {
+      return following ? goal : null;
     },
     pour(place) {
       const p = aim(place);

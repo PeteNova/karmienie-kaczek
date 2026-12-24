@@ -1,8 +1,8 @@
-// Zachowanie kaczki: pływanie -> zauważenie -> podpłynięcie -> jedzenie -> radość.
+// Zachowanie kaczki: pływanie (czasem zaciekawienie wiaderkiem) -> zauważenie -> podpłynięcie -> jedzenie -> radość.
 import type { Food, Pellet } from './food.ts';
 import { POND, swimmable, type Point } from './pond.ts';
 
-export type DuckState = 'swim' | 'notice' | 'approach' | 'eat' | 'happy';
+export type DuckState = 'swim' | 'curious' | 'notice' | 'approach' | 'eat' | 'happy';
 
 const BILL_REACH = 0.56;
 /** Z tej odległości przygląda się kaczka, której ziarno zajęła inna. */
@@ -22,6 +22,8 @@ export class DuckBrain {
   claim: Pellet | null = null;
   /** Ustawiane przez stado: ta kaczka tylko się przygląda. */
   watching = false;
+  /** Ustawiane przez ciekawość: dokąd podpłynąć i na co patrzeć. */
+  interest: { spot: Point; look: Point; speed: number } | null = null;
   private wander: Point;
   private stuck = 0; // jak długo płynie bez postępu
   private through = 0; // przez tyle sekund przepływa przez przeszkody, żeby wydostać się z kąta
@@ -54,7 +56,9 @@ export class DuckBrain {
     this.stateTime += dt;
     if (this.food && !food.pellets.includes(this.food)) this.food = null;
 
-    if (this.state === 'swim' && food.pellets.length > 0) this.set('notice');
+    if (this.state === 'swim' && this.interest) this.set('curious');
+    else if (this.state === 'curious' && !this.interest) this.set('swim');
+    if ((this.state === 'swim' || this.state === 'curious') && food.pellets.length > 0) this.set('notice');
 
     switch (this.state) {
       case 'swim': {
@@ -66,6 +70,20 @@ export class DuckBrain {
         // Z dalekiej wody wraca żwawiej, żeby nie zniknęła na długo.
         const away = Math.hypot((this.position.x - POND.cx) / POND.rx, (this.position.z - POND.cz) / POND.rz);
         this.steer(this.wander, dt, 0.22 + Math.min(0.7, Math.max(0, away - 1) * 0.4));
+        break;
+      }
+      case 'curious': {
+        const { spot, look, speed } = this.interest!;
+        const distance = Math.hypot(spot.x - this.position.x, spot.z - this.position.z);
+        // Dopłynęła: stoi i przygląda się. Rusza znów dopiero, gdy wiaderko wyraźnie się odsunie.
+        if (distance > (this.speed > 0 ? 0.15 : 0.4)) {
+          this.turnTowards(spot, dt, 2.5);
+          this.speed = Math.min(speed, 0.1 + distance);
+          this.move(dt);
+        } else {
+          this.speed = 0;
+          this.turnTowards(look, dt, 2);
+        }
         break;
       }
       case 'notice': {

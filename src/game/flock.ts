@@ -1,4 +1,5 @@
 // Stado: każde ziarno (kępkę) „rezerwuje” jedna kaczka, reszta się przygląda; kaczki się rozpychają.
+import { Curiosity } from './curiosity.ts';
 import { DuckBrain } from './duck-brain.ts';
 import type { Food, Pellet } from './food.ts';
 import type { Point } from './pond.ts';
@@ -15,6 +16,7 @@ export class Flock {
   /** Kaczki na wodzie; liczbę zmienia rodzic. */
   ducks: DuckBrain[];
   private readonly all: DuckBrain[];
+  private readonly curiosity: Curiosity;
 
   constructor(random: () => number = Math.random) {
     this.all = STARTS.map((start) => {
@@ -25,6 +27,7 @@ export class Flock {
       return duck;
     });
     this.ducks = this.all;
+    this.curiosity = new Curiosity(this.all, random);
   }
 
   setCount(count: number): void {
@@ -36,7 +39,9 @@ export class Flock {
     return this.ducks.reduce((sum, d) => sum + d.eaten, 0);
   }
 
-  update(dt: number, food: Food): void {
+  /** `bucket` to miejsce na wodzie, nad którym ktoś trzyma wiaderko. */
+  update(dt: number, food: Food, bucket: Point | null = null): void {
+    this.curiosity.update(dt, this.ducks, bucket, food.pellets.length > 0);
     this.assign(food);
     for (const duck of this.ducks) duck.watching = !duck.claim;
     for (const duck of this.ducks) duck.update(dt, food);

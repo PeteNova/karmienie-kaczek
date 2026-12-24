@@ -209,3 +209,25 @@ test('gwałtowniejszy ruch ręki wysypuje więcej ziarna na większej powierzchn
   assert.ok(hard.count > calm.count, `${hard.count} > ${calm.count}`);
   assert.ok(hard.width > calm.width * 2, `${hard.width} > ${calm.width}`);
 });
+
+test('wiaderko ciekawi tylko część stada: najśmielsza płynie pierwsza, reszta dołącza później', () => {
+  let n = 0;
+  const flock = new Flock(() => (n = (n * 31 + 17) % 101) / 101);
+  const food = new Food();
+  const bucket = { x: 0, z: 0.8 };
+  const curious = () => flock.ducks.filter((d) => d.state === 'curious').length;
+  const step = (seconds: number, at: { x: number; z: number } | null) => {
+    for (let i = 0; i < seconds * 60; i++) flock.update(1 / 60, food, at);
+  };
+  step(1.5, bucket);
+  assert.equal(curious(), 1);
+  step(8, bucket);
+  assert.equal(curious(), 4);
+  step(25, bucket);
+  assert.equal(curious(), 0, 'bez karmy tracą zainteresowanie');
+  step(20, null);
+  step(1.5, bucket);
+  food.throwFood(bucket, 1);
+  step(0.1, bucket);
+  assert.equal(curious(), 0, 'karma ważniejsza od wiaderka');
+});
