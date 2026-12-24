@@ -58,7 +58,7 @@ ustawić na stałe w ustawieniach rodzica.
 Karmić można na całej widocznej wodzie, także daleko w głębi (tam płatki są trochę powiększone).
 Przytrzymanie (mysz, palec, rysik albo klawisz) stopniowo przechyla blaszany kubek; płatki sypią się,
 gdy ich powierzchnia sięgnie krawędzi. Potrząsanie na boki daje małe porcje. Po puszczeniu kubek się
-prostuje, a pusty sam się napełnia. Krótkie kliknięcie wyrzuca parę płatków. Kaczki kępkę dziobią, a rozsypane
+prostuje, a pusty sam się napełnia. Krótkie kliknięcie przechyla kubek na chwilę i wysypuje parę płatków. Kaczki kępkę dziobią, a rozsypane
 płatki zbierają z powierzchni: celują w konkretny płatek całym ciałem, po dalszy wyciągają szyję i
 kładą dziób płasko na wodzie, po ten tuż przed piersią cofają szyję i sięgają dziobem z góry, szybko go
 otwierając. Modele nie mają szczęki, więc dolną połówkę dzioba wycina `src/scene/bill.ts` (linia

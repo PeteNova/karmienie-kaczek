@@ -13,9 +13,14 @@ export const REPOSE = 0.3;
 // Od razu szybko, żeby coś poleciało bez czekania; blisko pełnego wysypania ostrożnie.
 const TILT_FAST = 2.6; // rad/s na początku przechylania
 const TILT_SLOW = 0.6; // i przy końcu
-/** Krótkie kliknięcie (do tylu sekund) szturcha kubek i zawsze coś z niego wypada. */
+/** Krótkie kliknięcie (do tylu sekund) przechyla kubek na chwilę i wysypuje parę płatków. */
 const TAP_TIME = 0.25;
 export const TAP = 8;
+const TAP_TILT = 1.05; // tak daleko kubek się wtedy kładzie, żeby było widać, skąd lecą
+const TAP_SPEED = 3.5; // rad/s
+const TAP_HOLD = 0.3; // s: tyle zostaje przechylony, póki płatki widać przy krawędzi
+/** Przy mniejszym przechyle nic nie wypada: płatki przeleciałyby przez kubek i wyszły dnem. */
+export const MIN_POUR = 0.55;
 export const MAX_FLOW = 1040; // ziaren/s: cały kubek w ok. 0,5 s
 /** O tyle radianów potrząsanie podbija powierzchnię przy krawędzi. */
 const SHAKE_LIFT = 0.35;
@@ -74,6 +79,9 @@ export class Cup {
   private filled = 0;
   private pressedFor = 0; // jak długo trwa naciśnięcie
   private poured = false; // czy przy nim coś już wypadło
+  private tapping = false; // po kliknięciu kubek jeszcze się kładzie, płatki czekają
+  private quiet = false; // po kliknięciu wraca bez dosypywania
+  private hold = 0; // ile jeszcze zostaje przechylony
 
   /**
    * `press`: 0 = puszczony, 1 = przytrzymany (rysik mocniej przyciśnięty daje więcej). `hand` to
@@ -84,10 +92,19 @@ export class Cup {
     const tapped = press === 0 && this.pressedFor > 0 && this.pressedFor <= TAP_TIME && !this.poured;
     this.pressedFor = press > 0 ? this.pressedFor + dt : 0;
     if (press === 0) this.poured = false;
+    if (tapped && this.count > 0) this.tapping = this.quiet = true;
+    // Przy małej ilości płatki sięgają krawędzi dopiero przy większym przechyle.
+    const tapAt = this.tapping ? Math.min(TILT_MAX, Math.max(TAP_TILT, spillAngle(this.count) + REPOSE + 0.05)) : 0;
+    if (press > 0 && !this.tapping) {
+      this.quiet = false;
+      this.hold = 0;
+    }
     const speed = TILT_FAST + (TILT_SLOW - TILT_FAST) * smooth(0.8, 1.7, this.tilt);
-    this.tilt = press > 0
-      ? Math.min(TILT_MAX, this.tilt + speed * press * dt)
-      : Math.max(0, this.tilt - Math.max(1.2, this.tilt * 6) * dt);
+    if (press > 0) this.tilt = Math.min(TILT_MAX, this.tilt + Math.max(speed * press, this.tapping ? TAP_SPEED : 0) * dt);
+    else if (this.tapping) this.tilt = Math.min(tapAt, this.tilt + TAP_SPEED * dt);
+    else if (this.hold > 0) this.hold -= dt;
+    else this.tilt = Math.max(0, this.tilt - (this.quiet ? 3 : Math.max(1.2, this.tilt * 6)) * dt);
+    if (this.tilt === 0) this.quiet = false;
     this.move(dt, hand);
     this.refill(dt, press);
 
@@ -99,8 +116,13 @@ export class Cup {
     if (this.shake > 0.05 && surface + SHAKE_LIFT * this.shake > spillAngle(this.count)) {
       flow += this.shake * (40 + 520 * (this.tilt / TILT_MAX) ** 2);
     }
-    this.flow = this.count > 0 ? Math.min(MAX_FLOW, flow) : 0;
-    let out = tapped ? Math.min(this.count, TAP) : 0;
+    this.flow = this.count > 0 && this.tilt >= MIN_POUR && !this.quiet ? Math.min(MAX_FLOW, flow) : 0;
+    let out = 0;
+    if (this.tapping && this.tilt >= tapAt - 1e-6) {
+      out = Math.min(this.count, TAP);
+      this.tapping = false;
+      this.hold = TAP_HOLD;
+    }
     if (this.flow === 0) this.part = 0;
     else {
       this.part += this.flow * dt;

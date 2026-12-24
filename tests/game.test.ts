@@ -6,7 +6,7 @@ import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
-import { CAPACITY, Cup, holds, MAX_FLOW, spillAngle, TAP, TILT_MAX } from '../src/game/cup.ts';
+import { CAPACITY, Cup, holds, MAX_FLOW, MIN_POUR, spillAngle, TAP, TILT_MAX } from '../src/game/cup.ts';
 import { Food, MAX_GRAINS, MAX_SPLASHES } from '../src/game/food.ts';
 import { LAYER, restOn, spread } from '../src/game/spread.ts';
 import { aim, BODY, canDive, clampToView, keepOut, OBSTACLES, REACH, swimmable, VIEW, type Point } from '../src/game/pond.ts';
@@ -469,10 +469,26 @@ test('stado wyjada cały wysypany kubek, zanim płatki zatoną', () => {
 test('kliknięcie wyrzuca parę ziaren, a przytrzymanie sypie szybko', () => {
   const still = { x: 0, z: 0 };
   const cup = new Cup();
-  for (let i = 0; i < 5; i++) cup.update(1 / 60, 1, still);
-  assert.equal(cup.update(1 / 60, 0, still), TAP);
+  // Kliknięcie: najpierw kubek się przechyla, płatki lecą dopiero z przechylonego.
+  cup.update(1 / 60, 1e-9, still);
+  let out = 0;
+  for (let i = 0; i < 60 && !out; i++) out = cup.update(1 / 60, 0, still);
+  assert.equal(out, TAP);
+  assert.ok(cup.tilt >= 1, `przechył ${cup.tilt}`);
+  for (let i = 0; i < 120; i++) assert.equal(cup.update(1 / 60, 0, still), 0, 'jedno kliknięcie, jedna porcja');
+  assert.equal(cup.tilt, 0);
   assert.equal(cup.count, CAPACITY - TAP);
-  assert.equal(cup.update(1 / 60, 0, still), 0, 'jedno kliknięcie, jedna porcja');
+  // Prawie pusty też wysypie, tylko kładzie się mocniej.
+  const low = new Cup();
+  low.count = 20;
+  low.update(1 / 60, 1e-9, still);
+  for (let i = 0; i < 60 && low.count === 20; i++) low.update(1 / 60, 0, still);
+  assert.equal(low.count, 20 - TAP);
+  assert.ok(low.tilt > spillAngle(20), `przechył ${low.tilt}`);
+  // Prawie prosto nie gubi nic, nawet potrząsany.
+  const upright = new Cup();
+  for (let i = 0; i < 6; i++) assert.equal(upright.update(1 / 60, 1, { x: i % 2 ? 3 : -3, z: 0 }), 0);
+  assert.ok(upright.tilt < MIN_POUR);
   const held = new Cup();
   let time = 0;
   while (!held.update(1 / 60, 1, still) && time < 2) time += 1 / 60;
