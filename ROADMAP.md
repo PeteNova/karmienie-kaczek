@@ -78,6 +78,15 @@ Zostało: test na prawdziwym tablecie z rysikiem (wykonuje użytkownik) i wybór
 
 Nie sprawdzono: prawdziwego tabletu, dotyku i rysika, brzmienia, ruchu wody w zwykłym oknie na oko.
 
+## Wersja 2.1 (w toku, od 2026-12-24)
+
+Gałąź `wersja-2.1`. Zawiera wszystko od wersji 2.0 (lista w [CHANGES.md](CHANGES.md)). Po zakończeniu
+scalamy ją z `master` i oznaczamy tagiem `v2.1`.
+
+Do poprawy:
+- ślad „V” nie nadąża za płynącą kaczką;
+- środki pierścieni nie pokrywają się z kaczkami.
+
 ## Po wydaniu: kolejne scenerie
 
 Pomysły do decyzji: jezioro z pomostem, rzeczka na łące. Każda wymaga własnego dna i roślin.

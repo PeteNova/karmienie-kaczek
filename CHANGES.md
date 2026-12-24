@@ -2,6 +2,32 @@
 
 ## 2026-12-24
 
+Po dzienniku od wersji 2.0.
+
+**Nowe**
+- Za płynącą kaczką układa się ślad w kształcie „V” z kolejnymi grzbietami, który odbija się od gałęzi, kamieni i stojących kaczek.
+- Kręgi od kaczek w spoczynku odbijają się od kadłubów sąsiadów.
+- Gdy wieje, o gałęzie w wodzie rozbijają się słabe pierścienie.
+
+**Zmienione**
+- Zamiast wiaderka stoi blaszany kubek z uchem, jak z westernu.
+- Kubek unosi się nad głowami kaczek i jest zwrócony uchem do patrzącego.
+- Liście trzymają się brzegów i tylko sporadycznie wypływają dalej.
+- Dno ma miejscami jaśniejsze, piaszczyste dołki.
+- Woda na drugim planie jest spokojniejsza.
+
+**Nadal źle**
+- „V” nie nadąża za kaczką.
+- Środki pierścieni nie pokrywają się w przestrzeni z kaczkami.
+
+**Sprawdzone:** testy 21/21, kompilacja bez błędów, wszystkie sposoby karmienia działają. Kl./s po ostatniej zmianie: 59 przy 1366×768, 40 przy 1920×1080, 60 przy 768×1024 (pojedynczy pomiar, wyniki mocno się wahają).
+
+**Niesprawdzone:** ruch wody na oko w dłuższej grze, prawdziwy tablet, dotyk i rysik, dźwięk.
+
+Do commita: 3c84191
+
+## 2026-12-24
+
 Wszystko od wersji 2.0.
 
 **Nowe**
