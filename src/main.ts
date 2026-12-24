@@ -254,8 +254,8 @@ async function start(): Promise<void> {
     });
     water.setDucks(flock.ducks);
     pellets.update(food, time);
-    // Odbicie kaczek najwyżej co drugą klatkę: różnicy nie widać, a słaba karta zyskuje.
-    if (frames % Math.max(2, quality.current.reflectionEvery) === 0) water.reflectDucks();
+    // Odbicie kaczek co klatkę: spóźnione o klatkę odkleja się od płynącej kaczki.
+    water.reflectDucks();
     water.renderSunken(camera);
     still.render(camera);
     // Znacznik dla testu wersji produkcyjnej.

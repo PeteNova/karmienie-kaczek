@@ -9,6 +9,7 @@ import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { createWaves, WAVE_AREA, type Rock } from './waves.ts';
 
 const DUCK_SLOTS = 6;
+const OVERLAP = 0.05; // m
 
 function dataTexture(size: number, pixel: (x: number, y: number) => [number, number]): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
@@ -198,9 +199,19 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
   const waves = createWaves(renderer, rocks);
   const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-  const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const sunken = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const mirror = new THREE.PerspectiveCamera();
+  const liveProjection = new THREE.Matrix4();
+  /** Ukośna bliska płaszczyzna: lustrzana kamera nie widzi tego, co niżej niż `height`. */
+  const cutBelow = (projection: THREE.Matrix4, height: number) => {
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -height).applyMatrix4(mirror.matrixWorldInverse);
+    const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const m = projection.elements;
+    const q = new THREE.Vector4((Math.sign(clip.x) + m[8]!) / m[0]!, (Math.sign(clip.y) + m[9]!) / m[5]!, -1, (1 + m[10]!) / m[14]!);
+    clip.multiplyScalar(2 / clip.dot(q));
+    [m[2], m[6], m[10], m[14]] = [clip.x, clip.y, clip.z + 1, clip.w];
+  };
   const clouds = createCloudTexture(256);
   const uniforms = {
     ...sunUniforms,
@@ -368,7 +379,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
           vec2 rel = vWorld.xz - uDucks[i].xy;
           if (dot(rel, rel) > 1.0) continue;
           float along = dot(rel, uDucks[i].zw), side = dot(rel, vec2(-uDucks[i].w, uDucks[i].z));
-          hugging = max(hugging, 1.0 - smoothstep(0.8, 2.2, along * along / 0.2 + side * side / 0.07));
+          hugging = max(hugging, 1.0 - smoothstep(1.6, 3.2, along * along / 0.25 + side * side / 0.08));
         }
         calm.xy += slope * calm.w * vec2(0.12, 0.25) * (1.0 - hugging);
         vec4 duck = texture2DProj(uLive, calm);
@@ -432,13 +443,11 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
         .multiply(mirror.projectionMatrix)
         .multiply(mirror.matrixWorldInverse);
-      // Ukośna bliska płaszczyzna: lustrzana kamera nie widzi tego, co pod wodą.
-      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0).applyMatrix4(mirror.matrixWorldInverse);
-      const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
-      const m = mirror.projectionMatrix.elements;
-      const q = new THREE.Vector4((Math.sign(clip.x) + m[8]!) / m[0]!, (Math.sign(clip.y) + m[9]!) / m[5]!, -1, (1 + m[10]!) / m[14]!);
-      clip.multiplyScalar(2 / clip.dot(q));
-      [m[2], m[6], m[10], m[14]] = [clip.x, clip.y, clip.z + 1, clip.w];
+      // Odbicie kaczek sięga kawałek pod linię wody: ta zakładka chowa się za samą kaczką, a bez niej
+      // na styku zostają piksele nieba.
+      liveProjection.copy(mirror.projectionMatrix);
+      cutBelow(liveProjection, -OVERLAP);
+      cutBelow(mirror.projectionMatrix, 0);
 
       const color = renderer.getClearColor(new THREE.Color());
       const alpha = renderer.getClearAlpha();
@@ -476,6 +485,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       const color = renderer.getClearColor(new THREE.Color());
       const alpha = renderer.getClearAlpha();
       mirror.layers.set(MIRROR_LAYER);
+      const shore = mirror.projectionMatrix.clone();
+      mirror.projectionMatrix.copy(liveProjection);
       renderer.setClearColor(0x000000, 0);
       renderer.setRenderTarget(live);
       renderer.clear();
@@ -483,6 +494,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       renderer.setRenderTarget(null);
       renderer.setClearColor(color, alpha);
       mirror.layers.set(0);
+      mirror.projectionMatrix.copy(shore);
     },
     surface: () => ({ waves: waves.texture(), wind: uniforms.uWind.value }),
     ripple(p, strength) {
