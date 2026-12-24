@@ -11,17 +11,17 @@ import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { WAVE_AREA } from './waves.ts';
 import { EYE } from './view.ts';
 
-/** Skupiska odczytane z art/images/scene_2.jpeg (2576x1449): środek, rozrzut i liczba liści. */
+/** Skupiska odczytane z art/images/scene_2.jpeg (2576x1449): środek, rozrzut i liczba liści (mniej niż na zdjęciu). */
 const CLUSTERS: [px: number, py: number, rx: number, ry: number, count: number][] = [
   // lewy brzeg
-  [130, 230, 130, 70, 34], [330, 250, 160, 60, 36], [180, 340, 170, 70, 30], [110, 460, 120, 90, 24], [220, 520, 110, 60, 10],
-  [290, 220, 150, 45, 22], [260, 360, 150, 45, 12], [300, 590, 60, 35, 4],
+  [130, 230, 130, 70, 7], [330, 250, 160, 60, 8], [180, 340, 170, 70, 7], [110, 460, 120, 90, 5], [220, 520, 110, 60, 3],
+  [290, 220, 150, 45, 5], [260, 360, 150, 45, 4], [300, 590, 60, 35, 2],
   // prawy brzeg
-  [2150, 240, 170, 60, 28], [2330, 330, 140, 80, 26], [2430, 470, 130, 100, 20], [2220, 370, 130, 50, 12],
-  [2500, 900, 70, 70, 9], [2520, 1040, 50, 60, 6],
+  [2150, 240, 170, 60, 6], [2330, 330, 140, 80, 6], [2430, 470, 130, 100, 4], [2220, 370, 130, 50, 4],
+  [2500, 900, 70, 70, 3], [2520, 1040, 50, 60, 4],
   // pierwszy plan
-  [230, 960, 40, 25, 2], [320, 1030, 40, 25, 1], [530, 1230, 30, 20, 1], [200, 1270, 60, 40, 2], [710, 1310, 30, 20, 1],
-  [1990, 1075, 40, 25, 1], [2050, 1150, 40, 25, 1], [2000, 1315, 50, 30, 2], [2190, 1240, 40, 30, 1], [2150, 1420, 80, 30, 3],
+  [230, 960, 40, 25, 1], [320, 1030, 40, 25, 1], [530, 1230, 30, 20, 1], [200, 1270, 60, 40, 1], [710, 1310, 30, 20, 1],
+  [1990, 1075, 40, 25, 1], [2050, 1150, 40, 25, 1], [2000, 1315, 50, 30, 1], [2190, 1240, 40, 30, 1], [2150, 1420, 80, 30, 2],
 ];
 
 /** Punkt lustra wody widoczny w pikselu zdjęcia (te same liczby co art/blender/layout.py). */
@@ -36,7 +36,7 @@ function onWater(px: number, py: number): [number, number] {
 }
 
 /** Liście w powietrzu i świeżo po upadku naraz. */
-const FALLING = 6;
+const FALLING = 12;
 /** Powyżej górnej krawędzi kadru, więc liść wlatuje w obraz, zamiast pojawiać się w powietrzu. */
 const START = 2.2;
 /** Sekundy pływania po upadku i tonięcia. */
@@ -152,7 +152,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       float surface(vec2 q) {
         vec2 grid = (q - vec2(${WAVE_AREA.x.toFixed(1)}, ${WAVE_AREA.z.toFixed(1)})) / vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)});
         float rings = texture2D(uWaves, grid).r;
-        float breeze = sin(dot(q, vec2(0.07, 0.998)) * 13.0 - uTime * 2.6) + 0.7 * sin(dot(q, vec2(-0.26, 0.966)) * 8.0 - uTime * 2.0);
+        float breeze = sin(dot(q, vec2(0.07, 0.998)) * 18.0 - uTime * 3.0) + 0.7 * sin(dot(q, vec2(-0.26, 0.966)) * 11.0 - uTime * 2.3);
         return rings * 1.8 + breeze * 0.0025 * uWind;
       }
       void main() {
@@ -315,7 +315,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     if (now >= next) {
       const slot = falling.indexOf(undefined);
       if (slot >= 0) spawn(slot, now);
-      next = now + between(3.5, 9);
+      next = now + between(1.2, 3.5);
     }
     // Lekki prąd z wiatrem, którego kierunek powoli krąży, więc skupiska nie odpływają na stałe.
     const way = now * 0.045;

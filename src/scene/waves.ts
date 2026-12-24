@@ -143,8 +143,8 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
         float along = dot(d, duck.zw), side = abs(dot(d, vec2(-duck.w, duck.z)));
         float body = hull(p, duck);
         vec2 breast = vec2(along - 0.34, side) / 0.08, shoulder = vec2(along - 0.22, side - 0.15) / 0.08, tail = vec2(along + 0.4, side) / 0.1;
-        return 0.004 * exp(-body * body * body * body * 0.55) + 0.004 * exp(-dot(breast, breast))
-          + 0.014 * exp(-dot(shoulder, shoulder)) + 0.002 * exp(-dot(tail, tail));
+        return 0.0075 * exp(-body * body * body * body * 0.55) + 0.0075 * exp(-dot(breast, breast))
+          + 0.026 * exp(-dot(shoulder, shoulder)) + 0.004 * exp(-dot(tail, tail));
       }
 
       void main() {
@@ -183,7 +183,7 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
           // To całe źródło śladu: rośnie z prędkością, a przy kaczce w miejscu jest dokładnie zerem.
           height += displaced(p, uNow[i]) - displaced(p, uBefore[i]);
           // Kaczka w miejscu lekko się kołysze: delikatne kręgi od obwodu kadłuba.
-          velocity += sin(uTime * 19.0 + float(i) * 2.1) * exp(-pow((body - 1.25) / 0.22, 2.0)) * 0.4 * uStep * uStill[i];
+          velocity += sin(uTime * 19.0 + float(i) * 2.1) * exp(-pow((body - 1.25) / 0.22, 2.0)) * 0.7 * uStep * uStill[i];
           // Pod kadłubem tafla ma kształt kadłuba, więc cudze fale odbijają się od niego i uginają za nim.
           solid = max(solid, 1.0 - smoothstep(0.75, 1.0, body));
         }
