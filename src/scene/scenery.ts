@@ -51,11 +51,14 @@ const DRIFT_LEAVES = [
 
 interface Drifter { model: string; x: number; z: number; size: number; turn: number; r: number; stick: boolean }
 
+/** O tyle większe od zwykłych są liście zatrzymane przy kępie. */
+const LEAF_GROW = 1.5;
+
 /** Skupisko na wodzie, rozsunięte tak, żeby nic na siebie nie nachodziło; głaz i kępa stoją w miejscu. */
 const DRIFT: Drifter[] = (() => {
   const items: Drifter[] = [
-    ...DRIFT_STICKS.map(([model, x, z, size, turn]) => ({ model, x, z, size, turn, r: size * 0.65, stick: true })),
-    ...[...CORNER_LEAVES, ...DRIFT_LEAVES].map(([model, x, z, size, turn]) => ({ model, x, z, size, turn, r: size * 0.55, stick: false })),
+    ...DRIFT_STICKS.map(([model, x, z, size, turn]) => ({ model, x, z, size, turn, r: size * 0.45, stick: true })),
+    ...[...CORNER_LEAVES, ...DRIFT_LEAVES].map(([model, x, z, size, turn]) => ({ model, x, z, size: size * LEAF_GROW, turn, r: size * LEAF_GROW * 0.42, stick: false })),
   ];
   const fixed = [{ x: LEFT_ROCK.x, z: LEFT_ROCK.z, r: 0.42 }, { x: -1.6, z: 2.41, r: 0.13 }, { x: -2.4, z: 1.62, r: 0.16 }];
   const push = (item: Drifter, other: { x: number; z: number; r: number }, share: number) => {
@@ -66,8 +69,15 @@ const DRIFT: Drifter[] = (() => {
     item.x += (dx / d) * overlap * share;
     item.z += (dz / d) * overlap * share;
   };
-  for (let round = 0; round < 80; round++) {
+  const sticks = items.filter((i) => i.stick);
+  for (let round = 0; round < 120; round++) {
     for (const item of items) {
+      // Liść niesie woda, aż zatrzyma się na najbliższym patyku (albo na liściu, który już tam utknął).
+      if (!item.stick && round < 90) {
+        const near = sticks.reduce((a, b) => (Math.hypot(b.x - item.x, b.z - item.z) < Math.hypot(a.x - item.x, a.z - item.z) ? b : a));
+        item.x += (near.x - item.x) * 0.06;
+        item.z += (near.z - item.z) * 0.06;
+      }
       for (const other of items) if (other !== item) push(item, other, 0.5);
       for (const other of fixed) push(item, other, 1);
     }

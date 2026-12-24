@@ -286,7 +286,7 @@ async function start(): Promise<void> {
     water.update(time);
     const { waves, wind } = water.surface();
     floating.update(time, waves, wind, flock.ducks);
-    pellets.update(food, waves);
+    pellets.update(food, waves, flock.ducks);
     // Odbicie kaczek co klatkę: spóźnione o klatkę odkleja się od płynącej kaczki.
     water.reflectDucks();
     water.renderSunken(camera);

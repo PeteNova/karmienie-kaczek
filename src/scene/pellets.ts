@@ -3,10 +3,14 @@
 import * as THREE from 'three';
 import { GRAVITY, MAX_GRAINS, type Food } from '../game/food.ts';
 import { CAMERA, VIEW } from '../game/pond.ts';
+import { SUN_LOW } from './sunlight.ts';
 import { WAVE_AREA } from './waves.ts';
 
 export const FLAKE_COLORS = [0xe6d3a8, 0xdcc28e, 0xf0e3c2, 0xcfae76, 0xe9d8b0];
 export const FLAKE_SIZE = 0.021; // połowa długości płatka
+const DUCKS = 6;
+/** O tyle cień kaczki ucieka od słońca: mniej więcej wysokość grzbietu nad wodą (m). */
+const SHADE_X = (-SUN_LOW.x / SUN_LOW.y) * 0.12, SHADE_Z = (-SUN_LOW.z / SUN_LOW.y) * 0.12;
 
 /** Płatek o połowie długości 1, leżący płasko; lekko wywinięty i nierówny na brzegu. */
 export function flake(): THREE.BufferGeometry {
@@ -41,6 +45,23 @@ const PARS = /* glsl */ `
   attribute vec4 aLand;  // odpłynięcie (xz; na kaczce nachylenie pod płatkiem), rozmiar, los
   uniform float uTime;
   uniform sampler2D uWaves;
+  uniform vec4 uDucks[${DUCKS}]; // x, z, kierunek dziobem
+  varying float vShade;
+
+  // 1 = płatek schowany pod kaczką: kadłub razem z cieniem rzuconym w bok oraz głowa nad karmą.
+  float duckShade(vec2 p) {
+    float shade = 0.0;
+    for (int i = 0; i < ${DUCKS}; i++) {
+      vec2 dir = uDucks[i].zw, side = vec2(-dir.y, dir.x);
+      vec2 d = p - uDucks[i].xy + dir * 0.05;
+      vec2 drift = vec2(${SHADE_X.toFixed(3)}, ${SHADE_Z.toFixed(3)});
+      d -= drift * clamp(dot(d, drift) / dot(drift, drift), 0.0, 1.0);
+      float body = length(vec2(dot(d, dir) / 0.4, dot(d, side) / 0.23));
+      vec2 head = p - uDucks[i].xy - dir * 0.38 - drift * 0.7;
+      shade = max(shade, max(1.0 - smoothstep(0.75, 1.3, body), 1.0 - smoothstep(0.08, 0.2, length(head))));
+    }
+    return shade;
+  }
 `;
 
 export class PelletView {
@@ -50,6 +71,7 @@ export class PelletView {
   private readonly land = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GRAINS * 4), 4);
   private readonly time = { value: 0 };
   private readonly waves = { value: new THREE.Texture() };
+  private readonly ducks = { value: Array.from({ length: DUCKS }, () => new THREE.Vector4(999, 999, 0, 1)) };
   private seen = 0;
 
   constructor() {
@@ -61,6 +83,10 @@ export class PelletView {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.time;
       shader.uniforms.uWaves = this.waves;
+      shader.uniforms.uDucks = this.ducks;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vShade;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.62 * vShade;');
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${PARS}`)
         .replace('#include <beginnormal_vertex>', /* glsl */ `
@@ -94,6 +120,7 @@ export class PelletView {
             centre.y = 0.004 + 0.007 * aLand.w + max(rise, -0.004) - 0.025 * sin(min(wet * 14.0, 6.283)) * exp(-wet * 6.0)
               + 0.002 * sin(uTime * 2.0 + aLand.w * 30.0);
           }
+          vShade = perched ? 0.0 : duckShade(centre.xz);
           float size = aFall.w < 0.0 || age < 0.0 ? 0.0 : aLand.z;
           transformed = turn * (transformed * size) + centre;
         `);
@@ -108,7 +135,12 @@ export class PelletView {
     this.mesh.renderOrder = 2;
   }
 
-  update(food: Food, waves: THREE.Texture): void {
+  update(food: Food, waves: THREE.Texture, ducks: readonly { position: { x: number; z: number }; heading: number }[]): void {
+    this.ducks.value.forEach((slot, i) => {
+      const d = ducks[i];
+      if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
+      else slot.set(999, 999, 0, 1);
+    });
     this.time.value = food.time;
     this.waves.value = waves;
     if (food.version === this.seen) return;
