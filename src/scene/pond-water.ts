@@ -195,8 +195,8 @@ export interface PondWater {
   surface(): { waves: THREE.Texture; wind: number };
 }
 
-export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still, rocks: readonly Rock[] = []): PondWater {
-  const waves = createWaves(renderer, rocks);
+export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still, rocks: readonly Rock[] = [], twigs: readonly Rock[] = []): PondWater {
+  const waves = createWaves(renderer, [...rocks, ...twigs]);
   const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
@@ -278,14 +278,14 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         // W głębi drobne fale zlewają się w gładką taflę: bez tego odbicia drzew rwą się w ziarno.
         float reach = smoothstep(3.5, 9.0, length(cameraPosition - vWorld));
         // Przy brzegu tafla prawie gładka (porusza ją to, co pływa i spada), w głębi lekko pomarszczona.
-        slope *= mix(0.3, 0.32, reach) * mix(0.12, 1.0, uWind);
+        slope *= mix(0.3, 0.2, reach) * mix(0.12, 1.0, uWind);
         // Wyraźne zmarszczki w poprzek widoku, jak na scene_2.jpeg: kilka ciągów fal o wygiętych grzbietach,
         // w nierównych płatach. Najkrótsze gasną w głębi, zanim zrobią się ziarnem.
         // Wygięcie grzbietów z gładkich sinusów: szum z tekstury łamał je w drobne oczka.
         vec2 warp = vec2(sin(p.x * 2.3 + sin(p.y * 1.1) * 1.7) + 0.6 * sin(p.x * 4.1 - p.y * 0.7),
                          sin(p.x * 1.7 - sin(p.y * 1.9) * 1.4 + 2.0) + 0.6 * sin(p.x * 3.3 + p.y * 1.3));
         float patchy = sin(p.x * 0.9 + p.y * 0.6 + uTime * 0.21) * sin(p.x * 0.5 - p.y * 1.2 - uTime * 0.17);
-        float gust = (0.85 + 0.45 * patchy) * mix(0.06, 0.6, smoothstep(3.8, 6.0, length(cameraPosition - vWorld)))
+        float gust = (0.85 + 0.45 * patchy) * mix(0.06, 0.32, smoothstep(3.8, 6.0, length(cameraPosition - vWorld)))
           * mix(1.0, 0.6, smoothstep(6.0, 13.0, length(cameraPosition - vWorld)))
           * mix(0.05, 1.0, uWind);
         float away = length(cameraPosition - vWorld);
@@ -311,8 +311,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         vec2 grid = (p - vec2(${WAVE_AREA.x.toFixed(1)}, ${WAVE_AREA.z.toFixed(1)})) / vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)});
         vec2 texel = vec2(1.0) / vec2(textureSize(uWaves, 0));
         vec2 wake = vec2(
-          texture2D(uWaves, grid + vec2(texel.x, 0.0)).r - texture2D(uWaves, grid - vec2(texel.x, 0.0)).r,
-          texture2D(uWaves, grid + vec2(0.0, texel.y)).r - texture2D(uWaves, grid - vec2(0.0, texel.y)).r
+          dot(texture2D(uWaves, grid + vec2(texel.x, 0.0)).rb, vec2(1.0)) - dot(texture2D(uWaves, grid - vec2(texel.x, 0.0)).rb, vec2(1.0)),
+          dot(texture2D(uWaves, grid + vec2(0.0, texel.y)).rb, vec2(1.0)) - dot(texture2D(uWaves, grid - vec2(0.0, texel.y)).rb, vec2(1.0))
         ) / (2.0 * texel * vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)}));
         if (grid.x < 0.0 || grid.x > 1.0 || grid.y < 0.0 || grid.y > 1.0) wake = vec2(0.0);
         // W głębi drobne kręgi łagodnieją, żeby nie iskrzyły.
@@ -505,7 +505,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       // Wiatr faluje: co kilkadziesiąt sekund cichnie i woda robi się prawie lustrem.
       const gusts = Math.sin((time * Math.PI * 2) / 70) + 0.35 * Math.sin((time * Math.PI * 2) / 29);
       uniforms.uWind.value = THREE.MathUtils.smoothstep(gusts, -0.45, 0.35);
-      waves.update(time);
+      waves.update(time, uniforms.uWind.value);
       uniforms.uWaves.value = waves.texture();
     },
   };

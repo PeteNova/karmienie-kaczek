@@ -40,7 +40,7 @@ async function start(): Promise<void> {
   // Cienie i nieruchomy obraz powstają raz, zanim na wodzie pojawi się coś ruchomego.
   castSunShadows(renderer, scene);
   const still = createStill(renderer, scene);
-  const water = createPondWater(renderer, scene, still, scenery.rocks);
+  const water = createPondWater(renderer, scene, still, scenery.rocks, scenery.waterline);
   const floating = await loadFloating((at) => water.ripple(at, 0.45));
   /** Krąg na tafli porusza też liście. */
   const ripple = (at: Point, strength: number) => {
@@ -223,9 +223,6 @@ async function start(): Promise<void> {
       sharpness();
       view();
     }
-    water.update(time);
-    const { waves, wind } = water.surface();
-    floating.update(time, waves, wind, flock.ducks);
     scenery.update(time);
     updateControls(dt);
     if (demo.update(dt) && settings.demo && !panel.open()) pour(demoPlace(), 2);
@@ -253,6 +250,10 @@ async function start(): Promise<void> {
       }
     });
     water.setDucks(flock.ducks);
+    // Fale dopiero po ruchu kaczek, żeby ślad powstawał tam, gdzie kaczka jest w tej klatce.
+    water.update(time);
+    const { waves, wind } = water.surface();
+    floating.update(time, waves, wind, flock.ducks);
     pellets.update(food, time);
     // Odbicie kaczek co klatkę: spóźnione o klatkę odkleja się od płynącej kaczki.
     water.reflectDucks();

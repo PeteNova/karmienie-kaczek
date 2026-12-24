@@ -227,6 +227,8 @@ export interface Scenery {
   /** To, czego kaczki i karma unikają: kamienie i kępy trawy oraz (tylko karma) gałęzie. */
   solid: Rock[];
   twigs: Rock[];
+  /** Drobne punkty, w których gałęzie przecinają taflę: tam rozbijają się fale. */
+  waterline: Rock[];
   update(time: number): void;
 }
 
@@ -258,6 +260,7 @@ export async function loadScenery(): Promise<Scenery> {
   const rocks: Rock[] = [];
   const tufts: Rock[] = [];
   const twigs = new Map<string, Rock>();
+  const waterline = new Map<string, Rock>();
   const vertex = new THREE.Vector3();
   gltf.scene.traverse((source) => {
     if (!(source instanceof THREE.Mesh)) return;
@@ -313,6 +316,7 @@ export async function loadScenery(): Promise<Scenery> {
         matrix.compose(position.fromArray(row, 0), rotation.fromArray(row, 3), scale.fromArray(row, 7));
         for (let j = 0; j < points.count; j += 3) {
           vertex.fromBufferAttribute(points, j).applyMatrix4(matrix);
+          if (Math.abs(vertex.y) < 0.04) waterline.set(`${Math.round(vertex.x / 0.06)} ${Math.round(vertex.z / 0.06)}`, { x: vertex.x, z: vertex.z, r: 0.035 });
           if (vertex.y < -0.05 || vertex.y > 0.5) continue;
           const x = Math.round(vertex.x / 0.3) * 0.3;
           const z = Math.round(vertex.z / 0.3) * 0.3;
@@ -342,5 +346,5 @@ export async function loadScenery(): Promise<Scenery> {
   }
   // Symulacja bierze pod uwagę tylko największe.
   rocks.sort((a, b) => b.r - a.r);
-  return { root, rocks, solid: [...rocks, ...tufts], twigs: [...twigs.values()], update: (time) => { materials.time.value = time; } };
+  return { root, rocks, solid: [...rocks, ...tufts], twigs: [...twigs.values()], waterline: [...waterline.values()], update: (time) => { materials.time.value = time; } };
 }

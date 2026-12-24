@@ -3,10 +3,12 @@
 // pojawia się na chwilę nad miejscem rzutu.
 import * as THREE from 'three';
 import type { Vec3 } from '../game/food.ts';
-import { aim, clampToView, POND, VIEW, type Point } from '../game/pond.ts';
+import { aim, CAMERA, clampToView, VIEW, type Point } from '../game/pond.ts';
 import { FLAKE_COLORS, FLAKE_SIZE, flake, flakeMaterial } from './pellets.ts';
 
-const HOVER = 0.5; // wysokość dolnej krawędzi nad wodą
+const HOVER = 0.95; // wysokość krawędzi nad wodą: dno kubka przechodzi nad głowami kaczek
+/** Punkt blisko patrzącego (przed obrotem widoku): w jego stronę zwrócone jest ucho. */
+const NEAR = { x: 0.8, z: 2.8 };
 const R = 0.16; // promień u góry
 const H = 0.33;
 const ASIDE = 0.1; // krawędź, przez którą się sypie, tuż obok miejsca, w które leci ziarno
@@ -101,7 +103,7 @@ function model(): THREE.Group {
 
 export function createBucket(pick: (x: number, y: number) => Point): Bucket {
   // root: nad miejscem rzutu; nod pochyla ku kamerze, żeby było widać ziarno; turn obraca kubek
-  // tak, by stał po stronie środka stawu i sypał na zewnątrz; lean przechyla go przez krawędź.
+  // tak, by stał uchem do patrzącego i sypał od niego; lean przechyla go przez krawędź.
   const root = new THREE.Group();
   const nod = new THREE.Group();
   const turn = new THREE.Group();
@@ -128,11 +130,15 @@ export function createBucket(pick: (x: number, y: number) => Point): Bucket {
   let shown = 0;
   let angle = 0; // kierunek od krawędzi do reszty wiaderka (obrót wokół pionu)
 
-  /** Kierunek ku środkowi stawu, z lekką przewagą prawej strony ekranu, gdy cel jest na środku. */
-  const facing = (p: Point) => Math.atan2(
-    -(POND.cz - p.z - Math.sin(VIEW.yaw) * 0.8),
-    POND.cx - p.x + Math.cos(VIEW.yaw) * 0.8,
-  );
+  /** Kierunek od krawędzi, przez którą się sypie, do ucha: zawsze w stronę patrzącego. */
+  const facing = (p: Point) => {
+    const c = Math.cos(VIEW.yaw);
+    const s = Math.sin(VIEW.yaw);
+    const depth = NEAR.z - CAMERA.pivot;
+    const x = NEAR.x * c + depth * s;
+    const z = CAMERA.pivot - NEAR.x * s + depth * c;
+    return Math.atan2(p.z - z, x - p.x);
+  };
 
   /** Gdzie zawisnąć, sypiąc w `p`: obok, ale tak daleko od boków kadru, żeby było widać kubek. */
   const beside = (p: Point) => clampToView({ x: p.x + Math.cos(angle) * ASIDE, z: p.z - Math.sin(angle) * ASIDE }, 0.85);

@@ -151,7 +151,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       /** Wysokość tafli: kręgi z symulacji i dwa główne ciągi fal od wiatru (jak w pond-water.ts). */
       float surface(vec2 q) {
         vec2 grid = (q - vec2(${WAVE_AREA.x.toFixed(1)}, ${WAVE_AREA.z.toFixed(1)})) / vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)});
-        float rings = texture2D(uWaves, grid).r;
+        float rings = dot(texture2D(uWaves, grid).rb, vec2(1.0));
         float breeze = sin(dot(q, vec2(0.07, 0.998)) * 13.0 - uTime * 2.6) + 0.7 * sin(dot(q, vec2(-0.26, 0.966)) * 8.0 - uTime * 2.0);
         return rings * 1.8 + breeze * 0.0025 * uWind;
       }
