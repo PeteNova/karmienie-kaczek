@@ -259,6 +259,7 @@ export async function loadScenery(): Promise<Scenery> {
   const matrix = new THREE.Matrix4();
   const rocks: Rock[] = [];
   const tufts: Rock[] = [];
+  const banks = new Map<string, Rock>();
   const twigs = new Map<string, Rock>();
   const waterline = new Map<string, Rock>();
   const vertex = new THREE.Vector3();
@@ -300,6 +301,21 @@ export async function loadScenery(): Promise<Scenery> {
       }
     }
     add(source, material, rows, material === materials.grass);
+    if (/^(boulder|grey|stump)/.test(source.name)) {
+      // Kaczki omijają prawdziwy obrys na wodzie: kółko z rozmiaru modelu gubiło nieregularne i pochylone głazy.
+      const points = source.geometry.getAttribute('position');
+      for (let i = 0; i < rows.length; i += STRIDE) {
+        const row = rows.slice(i, i + STRIDE);
+        matrix.compose(position.fromArray(row, 0), rotation.fromArray(row, 3), scale.fromArray(row, 7));
+        for (let j = 0; j < points.count; j++) {
+          vertex.fromBufferAttribute(points, j).applyMatrix4(matrix);
+          if (vertex.y < -0.05 || vertex.y > 0.3) continue;
+          const x = Math.round(vertex.x / 0.12) * 0.12;
+          const z = Math.round(vertex.z / 0.12) * 0.12;
+          banks.set(`${x.toFixed(2)} ${z.toFixed(2)}`, { x, z, r: 0.09 });
+        }
+      }
+    }
     if (source.name.startsWith('tuft')) {
       source.geometry.computeBoundingBox();
       const box = source.geometry.boundingBox!;
@@ -346,5 +362,5 @@ export async function loadScenery(): Promise<Scenery> {
   }
   // Symulacja bierze pod uwagę tylko największe.
   rocks.sort((a, b) => b.r - a.r);
-  return { root, rocks, solid: [...rocks, ...tufts], twigs: [...twigs.values()], waterline: [...waterline.values()], update: (time) => { materials.time.value = time; } };
+  return { root, rocks, solid: [...rocks, ...tufts, ...banks.values()], twigs: [...twigs.values()], waterline: [...waterline.values()], update: (time) => { materials.time.value = time; } };
 }
