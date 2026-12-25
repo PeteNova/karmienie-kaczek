@@ -1,11 +1,14 @@
-// Stado: każde ziarno (kępkę) „rezerwuje” jedna kaczka, reszta się przygląda; kaczki się rozpychają.
+// Stado: o każdą kępkę ściga się do trzech najbliższych kaczek (która pierwsza, ta lepsza), reszta się przygląda.
 import { Curiosity } from './curiosity.ts';
 import { DuckBrain } from './duck-brain.ts';
 import type { Food, Grain } from './food.ts';
 import type { Point } from './pond.ts';
 
 export const MIN_DISTANCE = 0.87;
-const CLUSTER = 0.25;
+const CLUSTER = 0.35;
+const RIVALS = 3; // tyle kaczek naraz sięga po tę samą kępkę; więcej się wokół niej nie zmieści
+const ELBOW = 0.92; // rywalki przy tej samej kępce odsuwają się dopiero z tak bliska (× MIN_DISTANCE)
+const TOUCH = 0.68; // m: bliżej kadłuby by się przenikały, więc odsuwają się obie, także przy jedzeniu
 const LOOK_AHEAD = 0.8; // na tyle sekund naprzód
 const PUSH = 0.9; // prędkość rozchodzenia się przy pełnym nałożeniu, m/s
 const STARTS: Point[] = [
@@ -54,7 +57,7 @@ export class Flock {
     for (const duck of this.ducks) {
       if (duck.claim && (!duck.claim.alive || !food.open(duck.claim, duck))) duck.claim = null;
     }
-    // Zachłannie od najkrótszej drogi: najbliższa wolna kaczka dostaje ziarno. Bez tworzenia tablic,
+    // Zachłannie od najkrótszej drogi: najbliższa wolna kaczka rusza po ziarno. Bez tworzenia tablic,
     // bo ziaren bywa kilkaset.
     for (;;) {
       let hungry: DuckBrain | null = null;
@@ -75,7 +78,9 @@ export class Flock {
   }
 
   private taken(grain: Grain): boolean {
-    return this.ducks.some((d) => d.claim && distance(d.claim.target, grain.target) < CLUSTER);
+    let rivals = 0;
+    for (const d of this.ducks) if (d.claim && distance(d.claim.target, grain.target) < CLUSTER) rivals++;
+    return rivals >= RIVALS;
   }
 
   /**
@@ -93,18 +98,27 @@ export class Flock {
       for (let j = i + 1; j < this.ducks.length; j++) {
         const a = this.ducks[i];
         const b = this.ducks[j];
-        const total = weight(a) + weight(b);
+        let wa = weight(a);
+        let wb = weight(b);
+        // Do tej samej kępki pierwszeństwo ma bliższa: jej nikt nie odpycha, więc nie zagrodzą sobie drogi nawzajem.
+        const race = !!a.claim && !!b.claim && distance(a.claim.target, b.claim.target) < CLUSTER;
+        if (race && wa && wb) {
+          if (distance(a.position, a.claim!.target) <= distance(b.position, b.claim!.target)) wa = 0;
+          else wb = 0;
+        }
+        const gap = distance(a.position, b.position);
+        if (gap < TOUCH) { wa = Math.max(wa, 0.3); wb = Math.max(wb, 0.3); }
+        const total = wa + wb;
         const soon = ahead(a);
         const then = ahead(b);
-        const near = Math.min(distance(a.position, b.position), distance(soon, then));
-        const range = MIN_DISTANCE * 1.25;
+        const near = race ? gap : Math.min(gap, distance(soon, then));
+        const range = MIN_DISTANCE * (race ? ELBOW : 1.25);
         if (near >= range || total === 0) continue;
-        const d = distance(a.position, b.position);
-        const nx = d > 0.001 ? (b.position.x - a.position.x) / d : 1;
-        const nz = d > 0.001 ? (b.position.z - a.position.z) / d : 0;
-        const push = ((range - near) / range) * PUSH;
-        const pa = (push * weight(a)) / total;
-        const pb = (push * weight(b)) / total;
+        const nx = gap > 0.001 ? (b.position.x - a.position.x) / gap : 1;
+        const nz = gap > 0.001 ? (b.position.z - a.position.z) / gap : 0;
+        const push = ((range - near) / range + Math.max(0, TOUCH - gap) * 4) * PUSH;
+        const pa = (push * wa) / total;
+        const pb = (push * wb) / total;
         wanted[i]!.x -= nx * pa;
         wanted[i]!.z -= nz * pa;
         wanted[j]!.x += nx * pb;

@@ -10,9 +10,12 @@ export type DuckState = 'swim' | 'curious' | 'notice' | 'approach' | 'eat' | 'sk
 const BILL_REACH = 0.56;
 /** Z tej odległości przygląda się kaczka, której ziarno zajęła inna. */
 const WATCH_DISTANCE = 1.35;
-const EAT_TIME = 0.6;
+/** Kęs (s): dziób schodzi na wodę, skubie, łapie kępkę, zaczyna się unosić, głowa jest w górze, koniec przełykania. */
+const EAT = { touch: 0.4, bite: 0.7, rise: 0.85, up: 1.3, end: 1.75 };
+const NEXT_BITE = 0.6; // m od dzioba: po taki płatek sięga od razu, bez podnoszenia głowy
 const BITE = 24; // ziaren na raz, żeby po dużym wysypie starczyło dla innych
 const HAPPY_TIME = 0.9;
+const PATIENCE = 2; // s: potem zjada to, co ma pod dziobem, zamiast czekać na swój płatek
 /** Od tylu płatków na grzbiecie kaczka je strzepuje. */
 export const ITCH = 12;
 /** Skrzydła są wyłączone, dopóki nie powstanie ruchoma kaczka (osobny projekt); zostaje samo trzęsienie tułowiem. */
@@ -32,6 +35,7 @@ const GRAB = 0.055; // m: tyle wokół czubka łapie przy zamknięciu
 const MOUTHFUL = 8; // płatków na jedno kłapnięcie
 /** Od szyi cofniętej do wyciągniętej: odległość dzioba przed środkiem kaczki. */
 export const NECK = { near: 0.44, far: 0.68 };
+const DAB_FAR = 0.49; // m: najdalsze sięgnięcie przy kęsie
 const NECK_SPEED = 0.45; // m/s
 const SIDE_REACH = 0.18; // tyle w bok odchyla samą głowę; dalej obraca się cała
 const SIDE_SPEED = 0.8; // m/s
@@ -51,6 +55,11 @@ const BRAKING = 1.6; // m/s²
 const MAX_TURN = 2.4; // rad/s
 const TURN_EASE = 7; // 1/s
 
+const smooth = (v: number) => {
+  const t = Math.max(0, Math.min(1, v));
+  return t * t * (3 - 2 * t);
+};
+
 export class DuckBrain implements Carrier {
   back: Back | null = null;
   readonly tilt = { pitch: 0, roll: 0 };
@@ -67,6 +76,12 @@ export class DuckBrain implements Carrier {
   private wantedSpin = 0;
   /** Sekundy, przez które nurkuje w miejscu (ustawia widok kaczki). */
   tipping = 0;
+  /** Sekundy, przez które stoi w miejscu i czyści pióra (ustawia widok kaczki). */
+  resting = 0;
+  /** Sekundy, przez które macha skrzydłami: nic jej wtedy nie odrywa (ustawia widok kaczki). */
+  flapping = 0;
+  /** Ile trwa otrzepywanie; kaczka z ruchomymi skrzydłami macha dłużej (ustawia widok kaczki). */
+  shakeTime = SHAKE_TIME;
   /** Płynne schodzenie innym z drogi (liczy stado). */
   readonly drift = { x: 0, z: 0 };
   eaten = 0;
@@ -77,12 +92,16 @@ export class DuckBrain implements Carrier {
   /** I ile w bok (w lewo dodatnio). */
   side = 0;
   private morsel: Grain | null = null;
+  private depth = 1;
+  private won = false; // czy z tego kęsa coś jej przypadło
   private choose = 0; // za ile sekund następny płatek
   private peck = 0; // 0..1: faza kłapnięcia
   /** 0..1: jak szeroko dziób jest otwarty przy zbieraniu. */
   gape = 0;
   /** Gdzie widok naprawdę ma czubek dzioba i czy dotyka nim wody; bez widoku (testy) liczy się z szyi. */
   bill: { x: number; z: number; wet: boolean } | null = null;
+  /** 0..1: na ile głowa jest opuszczona do kęsa. */
+  dab = 0;
   private hungry = 0; // s od ostatniego kęsa przy zbieraniu
   noticeTime = 0.15;
   /** Ziarno przydzielone przez stado; samotna kaczka bierze najbliższe. */
@@ -109,8 +128,8 @@ export class DuckBrain implements Carrier {
     this.stateTime = 0;
   }
 
-  private nearest(food: Food): Grain | null {
-    if (this.claim?.alive && food.open(this.claim, this)) return this.claim;
+  private nearest(food: Food, claimed = true): Grain | null {
+    if (claimed && this.claim?.alive && food.open(this.claim, this)) return this.claim;
     let best: Grain | null = null;
     let bestDistance = Infinity;
     for (const p of food.pellets) {
@@ -124,16 +143,20 @@ export class DuckBrain implements Carrier {
   update(dt: number, food: Food): void {
     this.stateTime += dt;
     this.wantedSpin = 0;
+    this.dab = 0;
     if (this.food && !this.food.alive) this.food = null;
 
-    if (this.state === 'swim' && this.interest) this.set('curious');
+    this.flapping = Math.max(0, this.flapping - dt);
+    const free = this.flapping === 0;
+    if (free && this.state === 'swim' && this.interest) this.set('curious');
     else if (this.state === 'curious' && !this.interest) this.set('swim');
-    if ((this.state === 'swim' || this.state === 'curious') && food.hasFor(this)) this.set('notice');
+    if (free && (this.state === 'swim' || this.state === 'curious') && food.hasFor(this)) this.set('notice');
     this.feel(dt, food);
 
     switch (this.state) {
       case 'swim': {
-        if ((this.tipping -= dt) > 0) { this.cruise = 0; break; }
+        this.resting -= dt;
+        if ((this.tipping -= dt) > 0 || this.resting > 0) { this.cruise = 0; break; }
         let way = this.route.towards(this.position, this.wander);
         if (!way || Math.hypot(this.wander.x - this.position.x, this.wander.z - this.position.z) < 0.25) {
           const a = this.random() * Math.PI * 2;
@@ -174,28 +197,35 @@ export class DuckBrain implements Carrier {
       case 'approach': {
         this.food = this.nearest(food);
         if (!this.food) { this.set('swim'); break; }
+        // Kaczki potrafią zagrodzić sobie drogę; wtedy każda bierze to, czego dosięga.
+        let waiting = this.watching;
+        if (this.stateTime > PATIENCE) {
+          const close = this.nearest(food, false);
+          if (close?.landed && Math.hypot(close.target.x - this.position.x, close.target.z - this.position.z) <= BILL_REACH) {
+            this.food = close;
+            waiting = false;
+          }
+        }
         const t = this.food.target;
         const distance = Math.hypot(t.x - this.position.x, t.z - this.position.z);
         // Płatek na grzbiecie sąsiadki: tylko się obraca i sięga.
         if (this.food.perch) {
           this.cruise = 0;
-          if (this.turnTowards(t, 5) && !this.watching) this.set('eat');
+          if (this.turnTowards(t, 5) && !waiting) this.set('eat');
           break;
         }
-        const reach = this.watching ? WATCH_DISTANCE : BILL_REACH;
+        const reach = waiting ? WATCH_DISTANCE : BILL_REACH;
         const way = distance <= reach ? t : this.route.towards(this.position, t, reach * 0.8);
         // Bliżej się nie da (karma za przeszkodą): stoi i patrzy.
         if (!way) { this.cruise = 0; this.turnTowards(t, 5); break; }
         const aligned = this.turnTowards(way, 5);
-        if (!this.watching && way === t && aligned && distance <= reach && this.food.landed) {
+        if (!waiting && way === t && aligned && distance <= reach && this.food.landed) {
           // Tuż pod piersią dzioba płasko nie położy: tam dziobie.
           if (distance > UNDER && this.crowd(food, t) >= SKIM_CROWD) {
-            this.peck = this.hungry = this.choose = 0;
             this.bill = null;
             this.reach = BILL_REACH;
             this.side = 0;
-            this.morsel = null;
-            this.set('skim');
+            this.startSkim();
           } else this.set('eat');
           break;
         }
@@ -207,7 +237,15 @@ export class DuckBrain implements Carrier {
       }
       case 'eat': {
         this.cruise = 0;
-        if (this.stateTime < EAT_TIME / 2) break;
+        const t = this.stateTime;
+        // Płatek na grzbiecie sąsiadki leży wyżej, więc głowa schodzi tylko do połowy.
+        if (t <= dt) {
+          this.depth = this.food?.perch ? 0.5 : 1;
+          this.won = false;
+        }
+        this.dab = this.depth * smooth(t / EAT.touch) * (1 - smooth((t - EAT.rise) / (EAT.up - EAT.rise)));
+        if (this.food) this.aim(food, this.food, dt);
+        if (t < EAT.bite) break;
         if (this.food) {
           // Zjada całą kępkę w zasięgu dzioba.
           const { x, z } = this.food.target;
@@ -220,8 +258,13 @@ export class DuckBrain implements Carrier {
           }
           this.eaten += bite;
           this.food = null;
+          this.won = bite > 0;
         }
-        if (this.stateTime >= EAT_TIME) this.set(food.hasFor(this) ? 'notice' : 'happy');
+        // Obok leżą następne: głowa zostaje przy wodzie i zbiera dalej, zamiast pochylać się do każdego osobno.
+        // Tak samo, gdy kępkę sprzed dzioba porwała inna.
+        if (this.depth === 1 && t < EAT.rise && this.within(food, NEXT_BITE)) { this.startSkim(); break; }
+        // Przełyka spokojnie dopiero, gdy nic już nie czeka.
+        if (t >= (food.hasFor(this) ? EAT.up : EAT.end)) this.set(food.hasFor(this) ? 'notice' : this.won ? 'happy' : 'swim');
         break;
       }
       case 'skim': {
@@ -236,7 +279,7 @@ export class DuckBrain implements Carrier {
       }
       case 'shake': {
         this.cruise = 0;
-        if (this.stateTime < SHAKE_TIME) break;
+        if (this.stateTime < this.shakeTime) break;
         this.rested = SHAKE_REST;
         this.patience = null;
         this.set(food.hasFor(this) ? 'notice' : 'swim');
@@ -261,6 +304,39 @@ export class DuckBrain implements Carrier {
       this.patience = Math.max(0, this.patience - dt);
       if (!this.patience && this.rested <= 0 && this.state !== 'eat' && this.tipping <= 0) this.set('shake');
     }
+  }
+
+  /** Szyja sięga po kępkę, a płatki tuż przy dziobie spływają do niego. */
+  private aim(food: Food, grain: Grain, dt: number): void {
+    const dx = grain.target.x - this.position.x;
+    const dz = grain.target.z - this.position.z;
+    const fx = Math.sin(this.heading);
+    const fz = Math.cos(this.heading);
+    const along = dx * fx + dz * fz;
+    // Dalej dziób leży płasko i pod wodę weszłaby z nim głowa; resztę drogi płatek dopływa sam.
+    this.reach = Math.max(NECK.near, Math.min(DAB_FAR, along));
+    this.side = Math.max(-SIDE_REACH, Math.min(SIDE_REACH, dx * fz - dz * fx));
+    // Od kępki tuż pod piersią odsuwa się, zamiast sięgać pod siebie.
+    if (!grain.perch && along < NECK.near) this.cruise = -BACK_SPEED;
+    if (this.stateTime < EAT.touch || !this.bill?.wet) return;
+    const { x, z } = grain.target;
+    for (const p of food.pellets) {
+      if (p.landed && Math.hypot(p.target.x - x, p.target.z - z) < 0.22) food.tug(p, this.bill, (SUCK_SPEED / 2) * dt);
+    }
+  }
+
+  private startSkim(): void {
+    this.peck = this.hungry = this.choose = 0;
+    this.morsel = null;
+    this.set('skim');
+  }
+
+  /** Czy przed kaczką, najwyżej tyle metrów od dzioba, pływa jeszcze jakiś płatek. */
+  private within(food: Food, range: number): boolean {
+    const x = this.position.x + Math.sin(this.heading) * BILL_REACH;
+    const z = this.position.z + Math.cos(this.heading) * BILL_REACH;
+    return food.pellets.some((p) => p.landed && Math.hypot(p.target.x - x, p.target.z - z) < range
+      && Math.hypot(p.target.x - this.position.x, p.target.z - this.position.z) > UNDER);
   }
 
   private crowd(food: Food, at: Point): number {

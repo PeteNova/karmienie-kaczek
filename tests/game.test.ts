@@ -459,6 +459,26 @@ test('rozsypane płatki kaczka zbiera z powierzchni, płynąc powoli, a jedną k
   assert.equal(one.pellets.length, 0);
 });
 
+test('kaczki nie wybrzydzają: rozsypane szeroko płatki znikają szybko, bez pochylania się do każdego', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    let s = seed * 7919;
+    const random = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const food = new Food(random);
+    const flock = new Flock(random);
+    for (let i = 0; i < 40; i++) food.spawn({ x: (random() - 0.5) * 3.2, y: 0.6, z: -0.7 + (random() - 0.5) * 3.2 }, { x: 0, y: 0, z: 0 });
+    let dips = 0;
+    let t = 0;
+    for (; t < 60 * 30 && food.pellets.length; t++) {
+      food.update(1 / 60, () => {}, flock.ducks);
+      const before = flock.ducks.map((d) => d.state);
+      flock.update(1 / 60, food);
+      dips += flock.ducks.filter((d, i) => d.state === 'eat' && before[i] !== 'eat').length;
+    }
+    assert.equal(food.pellets.length, 0, `seed ${seed}`);
+    assert.ok(dips <= 20, `seed ${seed}: ${dips} pochyleń na 40 płatków`);
+  }
+});
+
 test('stado wyjada cały wysypany kubek, zanim płatki zatoną', () => {
   const food = new Food(() => 0.5);
   const flock = new Flock();
