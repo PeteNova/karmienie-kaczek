@@ -33,8 +33,8 @@ async function start(): Promise<void> {
   renderer.setClearColor(0x8fa3b0);
   document.body.prepend(renderer.domElement);
 
-  const [terrain, scenery, male, female, tree] = await Promise.all([
-    loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.female), loadTreeImage(),
+  const [terrain, scenery, male, female, rigged, tree] = await Promise.all([
+    loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.female), DuckView.load(DUCKS.rigged), loadTreeImage(),
   ]);
   OBSTACLES.solid = [...scenery.solid, ...BANK_CIRCLES];
   OBSTACLES.twigs = scenery.twigs;
@@ -54,11 +54,12 @@ async function start(): Promise<void> {
 
   const pellets = new PelletView();
   const flock = new Flock();
-  // Kolejność jak w Flock: cztery samice i dwa kaczory, każda kaczka trochę inna.
+  // Kolejność jak w Flock: cztery samice i dwa kaczory, każda kaczka trochę inna. Trzecia kaczka to nowy
+  // model z ruchomymi skrzydłami, na razie jeden, do porównania z dotychczasowymi samicami.
   const ducks = [
     female({ size: 0.98, tint: [1.1, 1.06, 1.02] }),
     male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 1.7 }),
-    female({ size: 0.92, tint: [1.22, 1.14, 1.02] }),
+    rigged({ size: 0.98, tint: [1.1, 1.06, 1.02] }),
     male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 1.7 }),
     female({ size: 0.95, tint: [1.0, 0.97, 0.95] }),
     female({ size: 1.01, tint: [1.16, 1.1, 1.08] }),
@@ -257,7 +258,18 @@ async function start(): Promise<void> {
       const bill = bills[i]!;
       const under = ducks[i].bill(tip).y < 0;
       bill.wait -= dt;
-      if (brain.state === 'skim') {
+      if (brain.state === 'eat') {
+        // Kęs: krąg przy wejściu dzioba w wodę, drobne zmarszczki, gdy w niej skubie, i słabszy krąg przy wyjściu.
+        if (under !== bill.under) {
+          ripple(tip, under ? 0.5 : 0.3);
+          if (under) sound.splash(0.12);
+          bill.under = under;
+          bill.wait = 0.14;
+        } else if (under && bill.wait <= 0) {
+          ripple({ x: tip.x + (Math.random() - 0.5) * 0.06, z: tip.z + (Math.random() - 0.5) * 0.06 }, 0.24);
+          bill.wait = 0.14;
+        }
+      } else if (brain.state === 'skim') {
         // Dziób leży na wodzie: tylko drobne kręgi, bez plusków przy każdym drgnięciu.
         bill.under = under;
         if (bill.wait <= 0) {

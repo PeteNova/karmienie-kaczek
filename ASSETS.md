@@ -62,6 +62,9 @@ Wygenerowane na koncie Tripo autora gry ze zdjęć z `art/images/` (poza gitem).
 
 Skrzydła (`public/assets/wings.glb`) mają pióra ze zdjęć `female mallard_wings up.jpeg` i `… under.jpeg.jpeg`.
 
+Ruchoma samica (`public/assets/duck_rigged.glb`) powstaje w osobnym projekcie `Duck Rig` z modelu samicy z tej gry
+(to samo źródło i licencja) i zdjęć z `art/images/`.
+
 Klon w odbiciu (`tree.webp`) to obraz wygenerowany przez użytkownika w Nano Banana
 (`art/images/tree.jpeg`), wycięty przez `scripts/cut_tree.py`.
 

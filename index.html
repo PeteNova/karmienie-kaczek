@@ -20,8 +20,14 @@
     #parent select { min-height: 40px; max-width: 220px; font: inherit; }
     #parent button { width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 10px; background: #2f6b4f; color: #fff; font: inherit; }
     #parent details { margin-top: 12px; font-size: 13px; }
-    #loading { position: fixed; inset: 0; z-index: 3; background: #07110b; color: #6dff9a; overflow: hidden; }
+    #loading { position: fixed; inset: 0; z-index: 3; background: #27292e; color: #ffffff; overflow: hidden; }
     #loading pre { margin: 0; padding: 20px; font: 15px/1.45 Consolas, "Courier New", monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+    /* Jednolite tło w kolorze głębokiej wody i proste kolory podstawowe. */
+    #loading .cmd { color: #4da3ff; }
+    #loading .ok { color: #4ccb4c; }
+    #loading .bar, #loading .num { color: #ffd23f; }
+    #loading .rest { color: #8c8c8c; }
+    #loading .bad { color: #ff5050; }
   </style>
 </head>
 <body>
@@ -67,16 +73,24 @@
       let files = 0;
       const print = () => {
         const done = Math.min(20, Math.round((files / TOTAL) * 20));
-        log.textContent = ['C:\\STAW> kaczki.exe', '', ...lines.slice(-4), '',
-          '[' + '\u2588'.repeat(done) + '\u2591'.repeat(20 - done) + '] ' + done * 5 + '%',
-          '> wczytywanie...', ...errors].join('\n');
+        // Każdy kawałek to [klasa koloru, tekst].
+        const parts = [['cmd', 'D:\\PROJECTS\\Games\\Feading Ducks> kaczki.exe\n\n']];
+        for (const name of lines.slice(-4)) parts.push(['ok', '  ok  '], ['', name + '\n']);
+        parts.push(['rest', '\n['], ['bar', '\u2588'.repeat(done)], ['rest', '\u2591'.repeat(20 - done) + '] '], ['num', done * 5 + '%\n'],
+          ['wait', '> wczytywanie...'], ['bad', errors.map((e) => '\n' + e).join('')]);
+        log.replaceChildren(...parts.map(([kind, text]) => {
+          const span = document.createElement('span');
+          span.className = kind;
+          span.textContent = text;
+          return span;
+        }));
       };
       print();
       const seen = (entry) => {
         const name = entry.name.split('?')[0].split('/').pop();
         if (!/\.(glb|webp|jpg|json|mp3)$/.test(name)) return;
         files++;
-        lines.push('  ok  ' + name);
+        lines.push(name);
         print();
       };
       try {

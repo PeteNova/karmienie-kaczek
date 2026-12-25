@@ -9,19 +9,25 @@ export interface ModelConfig {
   animations: Record<AnimationName, string>;
   /** Jakie pióra mają skrzydła przy strzepywaniu. */
   plumage: 'drake' | 'hen';
+  /** Model z ruchomymi skrzydłami (projekt Duck Rig): ma własne animacje `flap` i `stretch`. */
+  rigged?: boolean;
   /** Linia zamknięcia dzioba z boku, od kącika do czubka: [z, y] w jednostkach modelu w pozie spoczynkowej. */
   mouth: [number, number][];
 }
 
 const sameNames = Object.fromEntries(ANIMATIONS.map((n) => [n, n])) as Record<AnimationName, string>;
 
-export const DUCKS: Record<'male' | 'female', ModelConfig> = {
+export const DUCKS: Record<'male' | 'female' | 'rigged', ModelConfig> = {
   male: {
     url: 'assets/duck_male.glb', scale: 1.65, animations: sameNames, plumage: 'drake',
     mouth: [[0.222, 0.199], [0.244, 0.187], [0.267, 0.1785], [0.298, 0.1732], [0.315, 0.1732]],
   },
   female: {
     url: 'assets/duck_female.glb', scale: 1.65, animations: sameNames, plumage: 'hen',
+    mouth: [[0.191, 0.239], [0.22, 0.2313], [0.252, 0.226], [0.28, 0.2232], [0.295, 0.2232]],
+  },
+  rigged: {
+    url: 'assets/duck_rigged.glb', scale: 1.65, animations: sameNames, plumage: 'hen', rigged: true,
     mouth: [[0.191, 0.239], [0.22, 0.2313], [0.252, 0.226], [0.28, 0.2232], [0.295, 0.2232]],
   },
 };

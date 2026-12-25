@@ -29,6 +29,7 @@ blender --background --factory-startup --python art/blender/build_duck.py
 npx gltf-transform meshopt public/assets/duck_male.glb public/assets/duck_male.glb
 npx gltf-transform meshopt public/assets/duck_female.glb public/assets/duck_female.glb
 blender --background --factory-startup --python art/blender/build_wings.py   # skrzydła (w grze wyłączone)
+npx gltf-transform meshopt "../Duck Rig/out/duck_game.glb" public/assets/duck_rigged.glb   # ruchoma samica
 ```
 
 Kaczki wymagają ręcznie pobranych plików ze Sketchfab (ścieżki w `art/blender/build_duck.py`),
@@ -60,7 +61,7 @@ ustawić na stałe w ustawieniach rodzica.
 Karmić można na całej widocznej wodzie, także daleko w głębi (tam płatki są trochę powiększone).
 Przytrzymanie (mysz, palec, rysik albo klawisz) stopniowo przechyla blaszany kubek; płatki sypią się,
 gdy ich powierzchnia sięgnie krawędzi. Potrząsanie na boki daje małe porcje. Po puszczeniu kubek się
-prostuje, a pusty sam się napełnia. Krótkie kliknięcie przechyla kubek na chwilę i wysypuje parę płatków. Kaczki kępkę dziobią, a rozsypane
+prostuje, a pusty sam się napełnia. Krótkie kliknięcie przechyla kubek na chwilę i wysypuje parę płatków. Kaczki kępkę skubią spokojnie z powierzchni (ok. 2 s, dziób zanurza się na parę centymetrów i marszczy wodę), a rozsypane
 płatki zbierają z powierzchni: celują w konkretny płatek całym ciałem, po dalszy wyciągają szyję i
 kładą dziób płasko na wodzie, po ten tuż przed piersią cofają szyję i sięgają dziobem z góry, szybko go
 otwierając. Modele nie mają szczęki, więc dolną połówkę dzioba wycina `src/scene/bill.ts` (linia
@@ -73,7 +74,10 @@ Gdy uzbiera się ich więcej, kaczka delikatnie się otrzepuje.
 
 ## Skrzydła (warsztat)
 
-W grze skrzydła się nie rozkładają (`WINGS = false` w `src/game/duck-brain.ts`). Niedokończoną próbę
+Jedna z czterech samic to ruchomy model z projektu `Duck Rig` (`duck_rigged.glb`, `DUCKS.rigged`), dodany do porównania:
+sama rozkłada skrzydła, macha nimi i dziobie plecy, unosi lekko jedno skrzydło i czyści pod nim pióra (raz z lewej, raz z prawej, często po kolei z obu stron), a machaniem strząsa też karmę. Pierwszy raz robi to 3–6 s po wejściu do gry.
+
+Pozostałe kaczki skrzydeł nie rozkładają (`WINGS = false` w `src/game/duck-brain.ts`). Niedokończoną próbę
 można oglądać pod `/lab.html` przy włączonym `npm run dev`; do zbudowanej gry ten podgląd nie trafia.
 
 ## Dla rodzica

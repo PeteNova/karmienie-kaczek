@@ -70,6 +70,20 @@ export function openableBill(skin: THREE.SkinnedMesh, mouth: readonly [number, n
   geometry.setIndex(index);
   geometry.setAttribute('inside', new THREE.BufferAttribute(Float32Array.from({ length: total }, (_, v) => (v >= count && added[v - count]!.inside ? 1 : 0)), 1));
 
+  // Model z ruchomymi skrzydłami ma już swoje kształty; ostatni z nich czeka pusty na otwarty dziób.
+  const { morphAttributes } = geometry;
+  const shapes = morphAttributes.position?.length ?? 0;
+  for (const list of Object.values(morphAttributes)) {
+    list.forEach((source, at) => {
+      const out = new Float32Array(total * 3);
+      for (let v = 0; v < total; v++) {
+        const from = v < count ? v : added[v - count]!.from;
+        for (let k = 0; k < 3; k++) out[v * 3 + k] = source.getComponent(from, k);
+      }
+      list[at] = new THREE.BufferAttribute(out, 3);
+    });
+  }
+
   // Przesunięcia liczone w pozie spoczynkowej i przeniesione z powrotem do układu siatki.
   const bone = skin.skeleton.bones[head]!;
   const toRest = new THREE.Matrix4().copy(skin.matrixWorld).multiply(skin.bindMatrixInverse)
@@ -86,7 +100,11 @@ export function openableBill(skin: THREE.SkinnedMesh, mouth: readonly [number, n
     move.set(0, y * Math.cos(angle) - z * Math.sin(angle) - y, z * Math.cos(angle) + y * Math.sin(angle) - z).applyMatrix3(back);
     move.toArray(delta, (count + i) * 3);
   });
-  geometry.morphAttributes.position = [new THREE.BufferAttribute(delta, 3)];
+  const jawAt = Math.max(0, shapes - 1);
+  (morphAttributes.position ??= [])[jawAt] = new THREE.BufferAttribute(delta, 3);
   geometry.morphTargetsRelative = true;
+  geometry.userData.jaw = jawAt;
+  const influences = skin.morphTargetInfluences?.slice();
   skin.updateMorphTargets();
+  influences?.forEach((value, i) => { skin.morphTargetInfluences![i] = value; });
 }
