@@ -18,6 +18,9 @@ const HAPPY_TIME = 0.9;
 const PATIENCE = 2; // s: potem zjada to, co ma pod dziobem, zamiast czekać na swój płatek
 /** Od tylu płatków na grzbiecie kaczka je strzepuje. */
 export const ITCH = 12;
+/** Do `least` płatków tylko się otrząsa, od `sure` zawsze macha skrzydłami; pomiędzy losuje, a szansa na machanie rośnie. */
+export const FLAP_LOAD = { least: 24, sure: 120 };
+export const flapChance = (flakes: number): number => smooth((flakes - FLAP_LOAD.least) / (FLAP_LOAD.sure - FLAP_LOAD.least));
 /** Skrzydła są wyłączone, dopóki nie powstanie ruchoma kaczka (osobny projekt); zostaje samo trzęsienie tułowiem. */
 export const WINGS: boolean = false;
 export const FLAP_TIME = 2.7; // s: trzęsienie tułowiem, potem stanięcie dęba i machanie skrzydłami
@@ -80,6 +83,8 @@ export class DuckBrain implements Carrier {
   resting = 0;
   /** Sekundy, przez które macha skrzydłami: nic jej wtedy nie odrywa (ustawia widok kaczki). */
   flapping = 0;
+  /** Czy tym razem strzepuje karmę machaniem, a nie samym otrząśnięciem; potrafi to tylko kaczka z ruchomymi skrzydłami. */
+  vigorous = false;
   /** Ile trwa otrzepywanie; kaczka z ruchomymi skrzydłami macha dłużej (ustawia widok kaczki). */
   shakeTime = SHAKE_TIME;
   /** Płynne schodzenie innym z drogi (liczy stado). */
@@ -298,11 +303,15 @@ export class DuckBrain implements Carrier {
   private feel(dt: number, food: Food): void {
     this.rested -= dt;
     if (this.state === 'shake') return;
-    if (food.countOn(this) < ITCH) this.patience = null;
+    const load = food.countOn(this);
+    if (load < ITCH) this.patience = null;
     else if (this.patience === null) this.patience = 0.4 + this.random() * 1.2;
     else {
       this.patience = Math.max(0, this.patience - dt);
-      if (!this.patience && this.rested <= 0 && this.state !== 'eat' && this.tipping <= 0) this.set('shake');
+      if (!this.patience && this.rested <= 0 && this.state !== 'eat' && this.tipping <= 0) {
+        this.vigorous = this.random() < flapChance(load);
+        this.set('shake');
+      }
     }
   }
 

@@ -70,7 +70,7 @@ trzymają z dala dziób, tułów i ogon (`src/game/pond.ts`), a dalej płyną do
 Stałe kubka są w `src/game/cup.ts`. Puszczony kubek stoi tym bardziej przechylony, im mniej w nim karmy.
 
 Płatki, które spadną na kaczkę, leżą na grzbiecie i z czasem się zsuwają (`src/game/perch.ts`).
-Gdy uzbiera się ich więcej, kaczka delikatnie się otrzepuje.
+Gdy uzbiera się ich więcej, kaczka delikatnie się otrzepuje, a samica obsypana dużą ilością karmy strzepuje ją skrzydłami.
 
 ## Skrzydła (warsztat)
 

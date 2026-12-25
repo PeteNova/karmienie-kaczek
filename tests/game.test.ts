@@ -3,7 +3,7 @@ import { calmed, isCalm } from '../src/scene/calm.ts';
 import { Drift } from '../src/game/drift.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DuckBrain, ITCH } from '../src/game/duck-brain.ts';
+import { DuckBrain, FLAP_LOAD, flapChance, ITCH } from '../src/game/duck-brain.ts';
 import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
@@ -620,6 +620,26 @@ test('z większą ilością karmy na grzbiecie kaczka staje i ją strzepuje, z p
       assert.equal(food.countOn(duck), 0);
     } else assert.ok(food.countOn(duck) > 0, 'parę płatków zostaje');
   }
+});
+
+test('mało karmy na grzbiecie strzepuje otrząśnięciem, dużo machaniem, a pomiędzy bywa różnie', () => {
+  const flaps = (count: number, luck: number) => {
+    const duck = sitting();
+    Object.assign(duck, { random: () => luck });
+    const food = new Food(() => 0.01);
+    for (let i = 0; i < count; i++) dropFlake(food, ((i % 5) - 2) * 0.02, -0.7 + ((Math.floor(i / 5) % 5) - 2) * 0.03);
+    for (let i = 0; i < 60 * 5 && duck.state !== 'shake'; i++) {
+      food.update(1 / 60, () => {}, [duck]);
+      duck.update(1 / 60, food);
+    }
+    assert.equal(duck.state, 'shake', `${count} płatków`);
+    return duck.vigorous;
+  };
+  assert.equal(flaps(ITCH + 1, 0), false, 'mało: nigdy');
+  assert.equal(flaps(FLAP_LOAD.sure + 10, 0.99), true, 'dużo: zawsze');
+  const middle = (FLAP_LOAD.least + FLAP_LOAD.sure) / 2;
+  assert.deepEqual([flaps(middle, 0.1), flaps(middle, 0.9)], [true, false], 'pomiędzy: zależnie od losu');
+  for (let n = 1; n < 150; n++) assert.ok(flapChance(n) >= flapChance(n - 1), 'szansa nie maleje');
 });
 
 test('im mniej w kubku, tym mocniej stoi przechylony, a nic się z niego nie sypie', () => {

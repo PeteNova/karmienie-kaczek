@@ -14,7 +14,7 @@ import { openableBill } from './bill.ts';
 import { calmed, calmTwin, isCalm, type Calm } from './calm.ts';
 import { underwater } from './underwater.ts';
 
-/** `flap`: samo machanie, `stretch`: machanie i czyszczenie piór; ma je tylko model z ruchomymi skrzydłami. */
+/** `flap`: samo machanie, `stretch`: machanie i czyszczenie piór, `underL`, `underR`: czyszczenie pod skrzydłem; ma je tylko model z ruchomymi skrzydłami. */
 type IdleName = AnimationName | 'flap' | 'stretch' | 'underL' | 'underR';
 const RIGGED_CLIPS = ['flap', 'stretch', 'underL', 'underR'] as const;
 const IDLE: IdleName[] = ['preen', 'quack', 'dive', 'preen', 'shake'];
@@ -617,12 +617,13 @@ export class DuckView {
   update(brain: DuckBrain, dt: number): void {
     this.root.position.set(brain.position.x, 0, brain.position.z);
     this.root.rotation.y = brain.heading;
-    brain.shakeTime = this.rigged ? FLAPPING : SHAKE_TIME;
+    const flaps = this.rigged && brain.vigorous; // dużo karmy na grzbiecie: macha skrzydłami, mało: tylko się otrząsa
+    brain.shakeTime = flaps ? FLAPPING : SHAKE_TIME;
     if (brain.state !== this.state) {
       this.state = brain.state;
       if (brain.state === 'notice') this.play('quack', 0.08);
       else if (brain.state === 'happy') this.play('shake');
-      else if (brain.state === 'shake') this.play(this.rigged ? 'flap' : 'shake', 0.1);
+      else if (brain.state === 'shake') this.play(flaps ? 'flap' : 'shake', 0.1);
       else this.play('swim');
     }
     if (brain.state !== 'swim') this.other = null;
@@ -668,7 +669,7 @@ export class DuckView {
    * pierś, składa je i opada, merdając ogonem. Od kadłuba rozchodzą się kręgi.
    */
   private shiver(brain: DuckBrain, dt: number): void {
-    if (this.rigged) return this.splash(brain, dt);
+    if (this.rigged && (brain.state !== 'shake' || brain.vigorous)) return this.splash(brain, dt);
     const t = brain.stateTime;
     const smooth = THREE.MathUtils.smoothstep;
     const on = brain.state === 'shake';
@@ -683,7 +684,7 @@ export class DuckView {
     this.bare.value = THREE.MathUtils.smoothstep(open, 0, 0.2);
     this.pose.position.y = 0.006 * k + 0.09 * rise;
     // Skrzydła liczą pozy względem stawu, więc muszą znać wychylenie tułowia z tej klatki.
-    this.wings!.pose(open, beat, t - 1.05, -0.85 * rise);
+    this.wings?.pose(open, beat, t - 1.05, -0.85 * rise);
     this.liftCovers(open);
     if (!this.shaking && !rise) {
       this.drip = 0;
