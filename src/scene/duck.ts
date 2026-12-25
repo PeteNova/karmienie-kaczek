@@ -496,7 +496,7 @@ export class DuckView {
 
   /** Wiosłowanie na przemian: im szybciej płynie, tym częściej i szerzej; w skręcie mocniej nogą zewnętrzną. */
   private paddle(speed: number, spin: number, dt: number): void {
-    // Wynurzona do pionu kaczka mocno wiosłuje, a nogi wiszą pod nią w wodzie, nie przed brzuchem.
+    // Wynurzona do pionu kaczka mocno wiosłuje.
     const rear = this.trunk ? Math.max(0, -2 * Math.atan2(this.trunk.quaternion.x, this.trunk.quaternion.w)) : 0;
     this.effort += (Math.min(1, speed / 0.6 + Math.abs(spin) * 0.3 + rear) - this.effort) * Math.min(1, dt * 5);
     this.phase += dt * Math.PI * 2 * (0.45 + 1.5 * this.effort);
@@ -504,6 +504,9 @@ export class DuckView {
     // Biodro i udo rusza się mało, większość pracy robi staw skokowy. W miejscu kaczka podkurcza nogi
     // pod brzuch i tylko czasem leniwie poprawia się jedną z nich.
     const go = this.effort;
+    // W pionie pod biodrami jest kuper, więc nogi wychodzą z przodu brzucha i schodzą do wody przed nim:
+    // nad taflą widać krótki odcinek skoku, a płetwy lekko pracują pod nią.
+    const stand = THREE.MathUtils.smoothstep(rear, 0.1, 0.6);
     const PUSH = 0.38; // część cyklu na odepchnięcie
     this.legs.forEach(({ hip, foot }, i) => {
       const at = (this.phase / (Math.PI * 2) + i * 0.5) % 1;
@@ -517,15 +520,15 @@ export class DuckView {
       const idle = Math.max(0, Math.sin(this.phase * 0.23 + i * Math.PI)) ** 6 * 0.45;
       const outer = THREE.MathUtils.clamp(1 + (i ? 1 : -1) * spin * 0.35, 0.35, 1.25); // skręt w lewo pcha prawa noga
       const work = Math.max(Math.min(1, go * outer), idle);
-      const swing = THREE.MathUtils.lerp(1.1, 0.25 + 0.55 * back, work) + rear * 0.9; // dodatni kąt: stopa z tyłu
+      const swing = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.1, 0.25 + 0.55 * back, work), 0.2 + 0.22 * back, stand); // dodatni kąt: stopa z tyłu
       bend(hip, swing);
       // Na boki przy odepchnięciu.
       hip.bone.quaternion.multiply(turn.setFromAxisAngle(FORWARD, (i ? -1 : 1) * 0.3 * power * work));
-      hip.bone.scale.y = THREE.MathUtils.lerp(0.45, 1 - 0.35 * fold, work); // podkurczona
+      hip.bone.scale.y = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.45, 1 - 0.35 * fold, work), 1, stand); // podkurczona
       // Płetwa: przy odepchnięciu zagarnia od przodu do tyłu, wraca wleczona palcami w tył.
       const stroke = pushing ? THREE.MathUtils.lerp(0.7, 2.3, ease) : THREE.MathUtils.lerp(2.3, 2.8, fold) - 1.6 * t ** 3;
-      bend(foot, THREE.MathUtils.lerp(2.8, stroke, work) - swing);
-      foot.bone.scale.x = 0.35 + 0.75 * Math.min(1, power * 1.5) * work;
+      bend(foot, THREE.MathUtils.lerp(THREE.MathUtils.lerp(2.8, stroke, work), 1.8 + 0.4 * back, stand) - swing);
+      foot.bone.scale.x = THREE.MathUtils.lerp(0.35 + 0.75 * Math.min(1, power * 1.5) * work, 0.85, stand);
       // Środek odepchnięcia: tu płetwa rusza wodę najmocniej.
       const kicking = pushing && t > 0.4;
       if (kicking && !this.pushed[i] && work > 0.15) {
