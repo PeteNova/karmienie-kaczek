@@ -11,6 +11,8 @@ export default defineConfig({
     includeAssets: ['icons/*.png'],
     workbox: {
       globPatterns: ['**/*.{js,html,glb,jpg,mp3,png,webp,json}'],
+      // Dawna samica służy już tylko warsztatowi (lab.html), więc gra nie pobiera jej na zapas.
+      globIgnores: ['**/duck_female.glb', '**/back.webp'],
       maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
     },
     manifest: {

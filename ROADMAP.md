@@ -78,11 +78,10 @@ Zostało: test na prawdziwym tablecie z rysikiem (wykonuje użytkownik) i wybór
 
 Nie sprawdzono: prawdziwego tabletu, dotyku i rysika, brzmienia, ruchu wody w zwykłym oknie na oko.
 
-## Wersja 2.1 (w toku, od 2026-12-24)
+## Wersja 2.1 (2026-12-24)
 
 Gałąź `wersja-2.1`, kopia w publicznym repozytorium `PeteNova/karmienie-kaczek` na GitHubie. Zawiera
-wszystko od wersji 2.0 (lista w [CHANGES.md](CHANGES.md)). Po zakończeniu scalamy ją z `master`
-i oznaczamy tagiem `v2.1`.
+wszystko od wersji 2.0 (lista w [CHANGES.md](CHANGES.md)). Scalona z `master`, tag `v2.1`.
 
 Stan 2026-12-24: testy logiki 37/37, kl./s (Chrome bez okna, UHD 620) 54 przy 1366x768, 33 przy
 1920x1080, 60 przy 768x1024.
@@ -94,6 +93,18 @@ Do sprawdzenia na oko w dłuższej grze:
 Do sprawdzenia na tablecie: obracanie i pochylanie dwoma palcami, dotyk, rysik, dźwięk.
 
 Odłożone: rozkładane skrzydła. W grze są wyłączone, a w pełni ruchoma kaczka powstaje jako osobny projekt.
+
+## Wersja 2.2 (od 2026-12-25)
+
+Gałąź `wersja-2.2`, jeszcze niewydana.
+- wszystkie cztery samice to ruchomy model z projektu `Duck Rig`; dawna samica została tylko w warsztacie
+  (`lab.html`) i nie jest już pobierana do gry offline;
+- kształt złożonych skrzydeł liczony raz, przy wczytaniu: ok. 2 ms mniej na klatkę na UHD 620.
+
+Stan 2026-12-25: testy 39/39, start bez serwera działa, wszystkie sposoby karmienia działają, kl./s (Edge bez
+okna, pojedynczy pomiar) 47 przy 1366x768, 31 przy 1920x1080, 59 przy 768x1024.
+
+Nie sprawdzono: prawdziwego tabletu, dotyku i rysika, dłuższej gry na oko.
 
 ## Po wydaniu: kolejne scenerie
 
