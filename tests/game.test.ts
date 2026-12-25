@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+import { calmed, isCalm } from '../src/scene/calm.ts';
 import { Drift } from '../src/game/drift.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -629,4 +631,20 @@ test('im mniej w kubku, tym mocniej stoi przechylony, a nic się z niego nie syp
     before = cup.tilt;
   }
   assert.ok(before > 1, `prawie pusty: ${before}`);
+});
+
+test('siatka złożonych skrzydeł ma wliczone kształty, a dziób dalej się otwiera', () => {
+  const at = (...values: number[]) => new THREE.BufferAttribute(new Float32Array(values), 3);
+  const source = new THREE.BufferGeometry();
+  source.setAttribute('position', at(1, 2, 3));
+  source.setAttribute('normal', at(0, 1, 0));
+  source.morphAttributes.position = [at(1, 0, 0), at(0, 4, 0), at(0, 0, 9)];
+  source.morphAttributes.normal = [at(0, 0, 1), at(0, 0, 0), at(0, 0, 0)];
+  source.userData.jaw = 2;
+  const calm = calmed(source, [1, 0.5, 0.7]);
+  assert.deepEqual([...calm.geometry.attributes.position!.array], [2, 4, 3]);
+  assert.deepEqual([...calm.geometry.attributes.normal!.array], [0, 1, 1]);
+  assert.deepEqual(calm.geometry.morphAttributes.position, [source.morphAttributes.position[2]]);
+  assert.ok(isCalm(calm, [1, 0.5, 0]), 'otwarty dziób nie wymaga pełnej siatki');
+  assert.ok(!isCalm(calm, [0.9, 0.5, 0]), 'ruch skrzydła wymaga pełnej siatki');
 });

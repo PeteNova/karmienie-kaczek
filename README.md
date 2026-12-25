@@ -76,6 +76,7 @@ Gdy uzbiera się ich więcej, kaczka delikatnie się otrzepuje.
 
 Trzy z czterech samic to ruchomy model z projektu `Duck Rig` (`duck_rigged.glb`, `DUCKS.rigged`). Każda z nich
 sama rozkłada skrzydła, macha nimi i dziobie plecy, unosi lekko jedno skrzydło i czyści pod nim pióra (raz z lewej, raz z prawej, często po kolei z obu stron), a machaniem strząsa też karmę. Pierwszy raz robi to 3–6 s po wejściu do gry.
+Póki skrzydła są złożone, gra rysuje lżejszą siatkę z ich kształtem policzonym raz przy wczytaniu (`src/scene/calm.ts`).
 
 Pozostałe kaczki skrzydeł nie rozkładają (`WINGS = false` w `src/game/duck-brain.ts`). Niedokończoną próbę
 można oglądać pod `/lab.html` przy włączonym `npm run dev`; do zbudowanej gry ten podgląd nie trafia.

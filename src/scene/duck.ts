@@ -11,6 +11,7 @@ import { splitFolded, type Covers } from './folded.ts';
 import { loadWings, Wings, type WingSet } from './wings.ts';
 import { FLAP_TIME, NECK, SHAKE_TIME, WINGS } from '../game/duck-brain.ts';
 import { openableBill } from './bill.ts';
+import { calmed, calmTwin, isCalm, type Calm } from './calm.ts';
 import { underwater } from './underwater.ts';
 
 /** `flap`: samo machanie, `stretch`: machanie i czyszczenie piór; ma je tylko model z ruchomymi skrzydłami. */
@@ -162,6 +163,9 @@ export class DuckView {
   private readonly covers: { mesh: THREE.SkinnedMesh; side: number; local: THREE.Matrix4; lift: { value: THREE.Matrix4 } }[] = [];
   private readonly pivot = new THREE.Vector3(); // bark w jednostkach modelu (lewy; prawy ma ujemne x)
   private coverWarm = 2;
+  /** Siatki z ruchomymi skrzydłami i ich lżejsze zamienniki na czas, gdy skrzydła są złożone. */
+  private readonly calms: { calm: Calm; influences: number[]; full: THREE.Object3D[]; light: THREE.Object3D[] }[] = [];
+  private calmWarm = 2;
   private state: DuckState = 'swim';
   private idleIn: number;
   private other: 'L' | 'R' | null = null; // druga strona do wyczyszczenia zaraz po pierwszej
@@ -231,6 +235,17 @@ export class DuckView {
       }
       skin.parent!.add(copy);
       this.sunken.push(copy);
+      const calm = skin.geometry.userData.calm as Calm | undefined;
+      if (!calm) continue;
+      const light = [calmTwin(skin, calm), calmTwin(copy, calm)] as const;
+      const jaw = light[0].morphTargetInfluences;
+      if (jaw) {
+        light[1].morphTargetInfluences = jaw;
+        this.jaws.push({ influences: jaw, at: 0 });
+      }
+      skin.parent!.add(...light);
+      this.sunken.push(light[1]);
+      this.calms.push({ calm, influences: skin.morphTargetInfluences!, full: [skin, copy], light: [...light] });
     }
     const joint = (name: string): Joint => {
       const bone = model.getObjectByName(name);
@@ -337,6 +352,18 @@ export class DuckView {
     }
   }
 
+  /** Pełne siatki tylko wtedy, gdy skrzydła się ruszają. */
+  private calmWings(): void {
+    // Dwie pierwsze klatki rysują obie wersje, żeby shader nie przyciął przy pierwszym machnięciu.
+    const warming = this.calmWarm > 0;
+    if (warming) this.calmWarm--;
+    for (const { calm, influences, full, light } of this.calms) {
+      const still = isCalm(calm, influences);
+      for (const o of full) o.visible = warming || !still;
+      for (const o of light) o.visible = warming || still;
+    }
+  }
+
   /** Wczytuje model raz i zwraca fabrykę kaczek o różnym wyglądzie. */
   static async load(config: ModelConfig): Promise<(look: DuckLook) => DuckView> {
     const [gltf, wings, back] = await Promise.all([
@@ -355,6 +382,7 @@ export class DuckView {
       // Skrzydła ruchomego modelu to osobna siatka, bez głowy i dzioba.
       if (!config.rigged || o.name === 'cialo') openableBill(o, config.mouth);
       if (!config.rigged) splitFolded(o, config.plumage);
+      else if (o.morphTargetInfluences) o.geometry.userData.calm = calmed(o.geometry, o.morphTargetInfluences);
     });
     return (look) => new DuckView(clone(gltf.scene), gltf.animations, wings, back, config, look);
   }
@@ -630,6 +658,7 @@ export class DuckView {
     this.maneuver(brain.speed, brain.spin, dt);
     this.graze(brain, dt);
     this.shiver(brain, dt);
+    this.calmWings();
     this.carry(brain);
   }
 
