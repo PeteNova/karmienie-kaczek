@@ -296,6 +296,7 @@ test('uszkodzone ustawienia nie psują gry', () => {
   assert.deepEqual(sanitize(null), DEFAULTS);
   assert.deepEqual(sanitize('x'), DEFAULTS);
   assert.deepEqual(sanitize({ volume: 9, ducks: 0, ambient: 'tak' }), { ...DEFAULTS, volume: 1, ducks: 1 });
+  assert.equal(sanitize({ ducks: 6 }).ducks, new Flock().ducks.length, 'dawny zapis z sześcioma kaczkami');
 });
 
 test('mniejsze stado też zjada karmę', () => {

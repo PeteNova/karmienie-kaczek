@@ -9,7 +9,7 @@ import { LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER, type Still } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { createWaves, WAVE_AREA, type Rock } from './waves.ts';
 
-const DUCK_SLOTS = 6;
+const DUCK_SLOTS = 5;
 const OVERLAP = 0.05; // m
 
 function dataTexture(size: number, pixel: (x: number, y: number) => [number, number]): THREE.DataTexture {

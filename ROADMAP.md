@@ -97,12 +97,12 @@ Odłożone: rozkładane skrzydła. W grze są wyłączone, a w pełni ruchoma ka
 ## Wersja 2.2 (od 2026-12-25)
 
 Gałąź `wersja-2.2`, jeszcze niewydana.
-- wszystkie cztery samice to ruchomy model z projektu `Duck Rig`; dawna samica została tylko w warsztacie
+- w stawie jest 5 kaczek: 3 samice (ruchomy model z projektu `Duck Rig`) i 2 kaczory; dawna samica została tylko w warsztacie
   (`lab.html`) i nie jest już pobierana do gry offline;
 - kształt złożonych skrzydeł liczony raz, przy wczytaniu: ok. 2 ms mniej na klatkę na UHD 620.
 
 Stan 2026-12-25: testy 39/39, start bez serwera działa, wszystkie sposoby karmienia działają, kl./s (Edge bez
-okna, pojedynczy pomiar) 47 przy 1366x768, 31 przy 1920x1080, 59 przy 768x1024.
+okna, pojedynczy pomiar) 51 przy 1366x768, 33 przy 1920x1080, 58 przy 768x1024.
 
 Nie sprawdzono: prawdziwego tabletu, dotyku i rysika, dłuższej gry na oko.
 

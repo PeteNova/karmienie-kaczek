@@ -8,7 +8,7 @@ import { WAVE_AREA } from './waves.ts';
 
 export const FLAKE_COLORS = [0xe6d3a8, 0xdcc28e, 0xf0e3c2, 0xcfae76, 0xe9d8b0];
 export const FLAKE_SIZE = 0.021; // połowa długości płatka
-const DUCKS = 6;
+const DUCKS = 5;
 /** O tyle cień kaczki ucieka od słońca: mniej więcej wysokość grzbietu nad wodą (m). */
 const SHADE_X = (-SUN_LOW.x / SUN_LOW.y) * 0.12, SHADE_Z = (-SUN_LOW.z / SUN_LOW.y) * 0.12;
 

@@ -12,7 +12,7 @@ const TOUCH = 0.68; // m: bliżej kadłuby by się przenikały, więc odsuwają 
 const LOOK_AHEAD = 0.8; // na tyle sekund naprzód
 const PUSH = 0.9; // prędkość rozchodzenia się przy pełnym nałożeniu, m/s
 const STARTS: Point[] = [
-  { x: -1.6, z: -1.1 }, { x: 0, z: -1.7 }, { x: 1.7, z: -0.8 }, { x: -1.1, z: 0.3 }, { x: 0.9, z: 0.4 }, { x: 0.1, z: -0.5 },
+  { x: 0, z: -1.7 }, { x: 1.7, z: -0.8 }, { x: -1.1, z: 0.3 }, { x: 0.9, z: 0.4 }, { x: 0.1, z: -0.5 },
 ];
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);

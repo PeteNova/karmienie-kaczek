@@ -54,14 +54,13 @@ async function start(): Promise<void> {
 
   const pellets = new PelletView();
   const flock = new Flock();
-  // Kolejność jak w Flock: cztery samice i dwa kaczory, każda kaczka trochę inna. Samice to model
+  // Kolejność jak w Flock: trzy samice i dwa kaczory, każda kaczka trochę inna. Samice to model
   // z ruchomymi skrzydłami.
   const ducks = [
-    rigged({ size: 0.96, tint: [1.05, 1.03, 1.02] }),
-    male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 1.7 }),
     rigged({ size: 0.98, tint: [1.1, 1.06, 1.02] }),
-    male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 1.7 }),
+    male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 1.7 }),
     rigged({ size: 0.95, tint: [1.0, 0.97, 0.95] }),
+    male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 1.7 }),
     rigged({ size: 1.01, tint: [1.16, 1.1, 1.08] }),
   ];
   const food = new Food();

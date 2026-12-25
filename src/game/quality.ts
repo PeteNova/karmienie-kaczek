@@ -1,9 +1,9 @@
 // Jakość grafiki: stały poziom z LEVELS albo dopasowanie, które zmienia tylko rozdzielczość, żeby
 // utrzymać płynność. Kaczki i efekty zostają w komplecie.
 export const LEVELS = [
-  { maxPixels: 1_450_000, maxDucks: 6 },
-  { maxPixels: 1_000_000, maxDucks: 6 },
-  { maxPixels: 800_000, maxDucks: 6 },
+  { maxPixels: 1_450_000, maxDucks: 5 },
+  { maxPixels: 1_000_000, maxDucks: 5 },
+  { maxPixels: 800_000, maxDucks: 5 },
   { maxPixels: 600_000, maxDucks: 5 },
   { maxPixels: 450_000, maxDucks: 4 },
 ] as const;

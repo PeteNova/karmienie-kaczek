@@ -28,7 +28,7 @@ const LEVELS = BLUR.length;
 /** Najdłuższy krok: przy 30 kl./s i więcej wystarcza jeden na klatkę. */
 const MAX_STEP = 1 / 29;
 const DROPS = 12;
-const DUCKS = 6;
+const DUCKS = 5;
 
 export interface Rock { x: number; z: number; r: number }
 

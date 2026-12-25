@@ -43,6 +43,8 @@ wystające z wody. Zamiast lightmap brzegu: obraz dna i światło w wierzchołka
 **Zmiana 2026-12-24 (decyzja użytkownika):** bez dalekiego brzegu i trawy, w głębi kadru
 głęboka woda z odbiciami drzew; widok można obracać o 25 stopni w każdą stronę i pochylać w pionie.
 
+**Zmiana 2026-12-25, wersja 2.2 (decyzja użytkownika):** 5 kaczek: 3 samice (ruchomy model) i 2 kaczory.
+
 ## 3. Sterowanie
 
 Wszystkie urządzenia wywołują jedną akcję: `rzućKarmę(miejsce, ilość)`.
