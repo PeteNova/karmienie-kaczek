@@ -5,7 +5,7 @@ postęp: [ROADMAP.md](ROADMAP.md), assety i licencje: [ASSETS.md](ASSETS.md).
 
 ## Uruchomienie
 
-Na Windows: dwuklik w `Uruchom gre.cmd` (buduje grę, włącza serwer i otwiera przeglądarkę).
+Na Windows: dwuklik w `Uruchom gre.cmd`, potem numer wersji z listy (sam Enter: najnowsza). Lista bierze się ze znaczników gita (`v2.2`), a „robocza” to bieżący stan folderu. Każda wersja ma własny adres, więc kilka może działać naraz.
 Do pracy nad kodem:
 
 ```
