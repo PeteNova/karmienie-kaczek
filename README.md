@@ -74,7 +74,7 @@ Gdy uzbiera się ich więcej, kaczka delikatnie się otrzepuje.
 
 ## Skrzydła (warsztat)
 
-Jedna z czterech samic to ruchomy model z projektu `Duck Rig` (`duck_rigged.glb`, `DUCKS.rigged`), dodany do porównania:
+Trzy z czterech samic to ruchomy model z projektu `Duck Rig` (`duck_rigged.glb`, `DUCKS.rigged`). Każda z nich
 sama rozkłada skrzydła, macha nimi i dziobie plecy, unosi lekko jedno skrzydło i czyści pod nim pióra (raz z lewej, raz z prawej, często po kolei z obu stron), a machaniem strząsa też karmę. Pierwszy raz robi to 3–6 s po wejściu do gry.
 
 Pozostałe kaczki skrzydeł nie rozkładają (`WINGS = false` w `src/game/duck-brain.ts`). Niedokończoną próbę
