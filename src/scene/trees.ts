@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 /** Środek pnia (u), wysokość (v), czy w lustrze i ile drzewo ginie w mgiełce. */
 const PLACES = [
-  [0.38, 0.56, false, 0.5],
+  [0.38, 0.56, false, 0.2],
 ] as const;
 
 export async function loadTreeImage(): Promise<THREE.Texture> {
@@ -27,7 +27,12 @@ export function createTrees(image: THREE.Texture, range: { u: number; v: number 
         varying vec2 vUv;
         void main() {
           vec4 tree = texture2D(uTree, vec2(mix(vUv.x, 1.0 - vUv.x, uFlip), vUv.y));
-          gl_FragColor = vec4(mix(tree.rgb, vec3(0.27, 0.22, 0.22), uHaze) * tree.a, tree.a);
+          // Odbicie potrzebuje mocniejszego rysunku niż zdjęcie: głębsze cienie między gałęziami,
+          // jaśniejsze liście w słońcu, czyste prześwity. Dopiero na to kładzie się lekka mgiełka.
+          float light = dot(tree.rgb, vec3(0.3, 0.6, 0.1));
+          vec3 color = mix(vec3(light), tree.rgb, 0.85) * mix(0.55, 1.3, smoothstep(0.02, 0.3, light));
+          float cover = smoothstep(0.1, 0.85, tree.a);
+          gl_FragColor = vec4(mix(color, vec3(0.3, 0.29, 0.31), uHaze) * cover, cover);
         }`,
       // Kolor nakłada się na tło, a alfa (widoczne niebo) maleje o krycie drzewa.
       blending: THREE.CustomBlending,

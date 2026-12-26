@@ -12,7 +12,7 @@ export const VIEW = { yaw: 0, pitch: 0.506, tanHalf: 0.829, y: CAMERA.y, z: CAME
 /** Najbliższe i najdalsze miejsce karmienia (przed obrotem). */
 export const REACH = { near: 1.8, far: -10 };
 /** Przeszkody (ustawia main.ts): kamienie i kępy trawy oraz gałęzie. */
-export const OBSTACLES: { solid: Circle[]; twigs: Circle[] } = { solid: [], twigs: [] };
+export const OBSTACLES: { solid: Circle[]; twigs: Circle[]; blocked?: (x: number, z: number) => boolean } = { solid: [], twigs: [] };
 
 /** Punkt przechodzi na najbliższą wodę widoczną na ekranie. */
 export function clampToView(p: Point, margin = 0.35): Point {
@@ -35,9 +35,10 @@ export function keepOut(p: Point, circles: readonly Circle[], margin: number): P
   for (const o of circles) {
     const dx = x - o.x;
     const dz = z - o.z;
-    const d = Math.hypot(dx, dz);
-    const depth = o.r + margin - d;
-    if (depth <= 0) continue;
+    const reach = o.r + margin;
+    if (dx * dx + dz * dz >= reach * reach) continue; // większość jest daleko, a liczy się to dla każdego płatka
+    const d = Math.sqrt(dx * dx + dz * dz);
+    const depth = reach - d;
     const nx = d > 0.001 ? dx / d : 1;
     const nz = d > 0.001 ? dz / d : 0;
     x += nx * depth;
@@ -46,23 +47,33 @@ export function keepOut(p: Point, circles: readonly Circle[], margin: number): P
   return { x, z };
 }
 
-const within = (p: Point, circles: readonly Circle[], margin: number) =>
-  circles.some((o) => Math.hypot(p.x - o.x, p.z - o.z) < o.r + margin - 0.001);
-
-/** Miejsce, w które leci karma: widoczna woda, z dala od kamieni, trawy i gałęzi. */
+/** Celowanie na wodzie tuż przy obrysie przeszkody. */
 export function aim(p: Point): Point {
   const seen = clampToView(p);
-  // Pierwsze wolne miejsce na coraz szerszych kółkach. Samo wypchnięcie z gałęzi nie wystarcza:
-  // przy krawędzi ekranu przycięcie do widoku wsuwało karmę z powrotem w gałąź.
-  for (let ring = 0; ring <= 20; ring++) {
-    for (let k = 0; k < (ring ? 16 : 1); k++) {
-      const a = (k / 16) * Math.PI * 2;
-      const near = { x: seen.x + Math.cos(a) * ring * 0.12, z: seen.z + Math.sin(a) * ring * 0.12 };
-      const free = clampToView(keepOut(keepOut(near, OBSTACLES.twigs, 0.2), OBSTACLES.solid, 0.3));
-      if (!within(free, OBSTACLES.twigs, 0.2) && !within(free, OBSTACLES.solid, 0.3)) return free;
+  const blocked = OBSTACLES.blocked;
+  if (!blocked?.(seen.x, seen.z)) return seen;
+  for (let ring = 1; ring <= 120; ring++) {
+    for (let k = 0; k < 24; k++) {
+      const a = k * Math.PI / 12;
+      const at = clampToView({ x: seen.x + Math.cos(a) * ring * 0.02, z: seen.z + Math.sin(a) * ring * 0.02 });
+      if (!blocked(at.x, at.z)) return at;
     }
   }
   return seen;
+}
+
+/** Sprawdź całą drogę po tafli, żeby płatek nie przeskoczył cienkiej gałązki. */
+export function driftTo(from: Point, to: Point): Point {
+  const blocked = OBSTACLES.blocked;
+  if (!blocked) return to;
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const steps = Math.ceil(Math.hypot(dx, dz) * 100);
+  for (let i = 1; i <= steps; i++) {
+    if (blocked(from.x + dx * i / steps, from.z + dz * i / steps)) {
+      return { x: from.x + dx * (i - 1) / steps, z: from.z + dz * (i - 1) / steps };
+    }
+  }
+  return to;
 }
 
 /** Kaczka to trzy kółka wzdłuż ciała: pierś z głową, tułów i ogon. */

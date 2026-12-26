@@ -1,6 +1,6 @@
 // Dotyk, rysik, mysz i klawiatura kończą się tym samym: kubek nad wodą, przytrzymany, coraz mocniej się
 // przechyla; puszczony prostuje się.
-import { aim, type Point } from '../game/pond.ts';
+import { clampToView, type Point } from '../game/pond.ts';
 
 export interface ControlsHost {
   /** Ktoś właśnie karmi (wyłącza pokaz). */
@@ -114,7 +114,7 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     e.preventDefault();
     if (!pointers.size) cursor.release();
     if (e.code in ARROWS) {
-      if (!target) target = aim(host.nearDucks());
+      if (!target) target = clampToView(host.nearDucks());
       arrows.add(e.code);
       targetIdle = 0;
       host.showTarget(target);
@@ -150,7 +150,7 @@ export function setupControls(surface: HTMLElement, cursor: Cursor, host: Contro
     if (!target) return;
     for (const code of arrows) {
       const [dx, dz] = ARROWS[code];
-      target = aim({ x: target.x + dx * 1.4 * dt, z: target.z + dz * 1.4 * dt });
+      target = clampToView({ x: target.x + dx * 1.4 * dt, z: target.z + dz * 1.4 * dt });
       host.showTarget(target);
     }
     if (target && held.has('Space') && !pointers.size) {

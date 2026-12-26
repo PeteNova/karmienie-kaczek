@@ -43,6 +43,7 @@ const PARS = /* glsl */ `
   attribute vec4 aStart; // skąd (xyz), kiedy
   attribute vec4 aFall;  // prędkość (xyz), czas lotu (ujemny = brak płatka, ogromny = leży na kaczce)
   attribute vec4 aLand;  // odpłynięcie (xz; na kaczce nachylenie pod płatkiem), rozmiar, los
+  attribute vec4 aLook;  // obrót przy wypadaniu z kubka (xyz kwaternionu o w >= 0) i rozmiar, jaki tam miał
   uniform float uTime;
   uniform sampler2D uWaves;
   uniform vec4 uDucks[${DUCKS}]; // x, z, kierunek dziobem
@@ -69,6 +70,7 @@ export class PelletView {
   private readonly start = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GRAINS * 4), 4);
   private readonly fall = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GRAINS * 4).fill(-1), 4);
   private readonly land = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GRAINS * 4), 4);
+  private readonly look = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GRAINS * 4), 4);
   private readonly time = { value: 0 };
   private readonly waves = { value: new THREE.Texture() };
   private readonly ducks = { value: Array.from({ length: DUCKS }, () => new THREE.Vector4(999, 999, 0, 1)) };
@@ -79,6 +81,7 @@ export class PelletView {
     geometry.setAttribute('aStart', this.start);
     geometry.setAttribute('aFall', this.fall);
     geometry.setAttribute('aLand', this.land);
+    geometry.setAttribute('aLook', this.look);
     const material = flakeMaterial();
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.time;
@@ -97,9 +100,20 @@ export class PelletView {
           float wet = age - aFall.w; // ujemne w locie
           // W locie płatek koziołkuje, na wodzie leży prawie płasko.
           float yaw = aLand.w * 6.283 + flown * 7.0;
-          float tip = wet < 0.0 && !perched ? aLand.w * 9.0 + flown * 14.0 : 0.12 * sin(aLand.w * 40.0);
+          bool flying = wet < 0.0 && !perched;
+          if (flying) yaw = flown * 7.0;
+          float tip = flying ? flown * 14.0 : 0.12 * sin(aLand.w * 40.0);
           mat3 turn = mat3(cos(yaw), 0.0, -sin(yaw), 0.0, 1.0, 0.0, sin(yaw), 0.0, cos(yaw))
             * mat3(1.0, 0.0, 0.0, 0.0, cos(tip), sin(tip), 0.0, -sin(tip), cos(tip));
+          // Lot zaczyna się dokładnie tak obrócony, jak płatek leżał w kubku.
+          if (flying) {
+            vec3 q = aLook.xyz;
+            float w = sqrt(max(0.0, 1.0 - dot(q, q)));
+            turn = turn * mat3(
+              1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + w * q.z), 2.0 * (q.x * q.z - w * q.y),
+              2.0 * (q.x * q.y - w * q.z), 1.0 - 2.0 * (q.x * q.x + q.z * q.z), 2.0 * (q.y * q.z + w * q.x),
+              2.0 * (q.x * q.z + w * q.y), 2.0 * (q.y * q.z - w * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+          }
           // Na kaczce płatek kładzie się płasko na piórach: jego „góra” to prostopadła do stoku pod nim.
           if (perched) {
             vec3 up = normalize(vec3(-aLand.x, 1.0, -aLand.y));
@@ -121,7 +135,7 @@ export class PelletView {
               + 0.002 * sin(uTime * 2.0 + aLand.w * 30.0);
           }
           vShade = perched ? 0.0 : duckShade(centre.xz);
-          float size = aFall.w < 0.0 || age < 0.0 ? 0.0 : aLand.z;
+          float size = aFall.w < 0.0 || age < 0.0 ? 0.0 : flying ? mix(aLook.w, aLand.z, flown / aFall.w) : aLand.z;
           transformed = turn * (transformed * size) + centre;
         `);
     };
@@ -149,6 +163,7 @@ export class PelletView {
     const reach = CAMERA.z - CAMERA.pivot;
     const eyeX = Math.sin(VIEW.yaw) * reach;
     const eyeZ = CAMERA.pivot + Math.cos(VIEW.yaw) * reach;
+    const color = new THREE.Color();
     let used = 0;
     for (const p of food.slots) {
       if (p.alive) used = p.slot + 1;
@@ -160,13 +175,18 @@ export class PelletView {
       }
       const far = Math.min(2.6, Math.max(1, Math.hypot(p.target.x - eyeX, p.target.z - eyeZ) / 4.5));
       const seed = (p.slot * 0.618) % 1;
-      const lie = p.perch?.lean;
+      const n = p.landed && p.surface;
+      const lie = p.perch?.lean ?? (n ? { x: -n.x / Math.max(0.001, Math.abs(n.y)), z: -n.z / Math.max(0.001, Math.abs(n.y)) } : null);
       this.start.setXYZW(p.slot, p.from.x, p.from.y, p.from.z, p.born);
       if (lie) this.fall.setXYZW(p.slot, 0, 0, 0, 1e6);
       else this.fall.setXYZW(p.slot, p.velocity.x, p.velocity.y, p.velocity.z, p.flight);
       this.land.setXYZW(p.slot, lie ? lie.x : p.splay.x, lie ? lie.z : p.splay.z, FLAKE_SIZE * far * (0.8 + 0.35 * ((p.slot * 7) % 5) / 4), seed);
+      const { turn, size, hue } = p.look;
+      const sign = turn.w < 0 ? -1 : 1;
+      this.look.setXYZW(p.slot, turn.x * sign, turn.y * sign, turn.z * sign, size || this.land.getZ(p.slot));
+      this.mesh.setColorAt(p.slot, color.setHex(FLAKE_COLORS[hue % FLAKE_COLORS.length]!));
     }
     this.mesh.count = used;
-    this.start.needsUpdate = this.fall.needsUpdate = this.land.needsUpdate = true;
+    this.start.needsUpdate = this.fall.needsUpdate = this.land.needsUpdate = this.look.needsUpdate = this.mesh.instanceColor!.needsUpdate = true;
   }
 }

@@ -1,14 +1,24 @@
+import { WaterMask } from '../src/scene/water-mask.ts';
 import * as THREE from 'three';
 import { calmed, isCalm } from '../src/scene/calm.ts';
 import { Drift } from '../src/game/drift.ts';
+import { Twigs } from '../src/game/twigs.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DuckBrain, FLAP_LOAD, flapChance, ITCH } from '../src/game/duck-brain.ts';
+import { DASH, DuckBrain, FLAP_LOAD, flapChance, ITCH } from '../src/game/duck-brain.ts';
+import { IdleChoice } from '../src/game/idle.ts';
+import { LeafFall, LEAVES } from '../src/game/leaf-fall.ts';
+import { Bed, Pile, POOL, TOP } from '../src/game/pile.ts';
+import { DROPS, Spray } from '../src/game/spray.ts';
+import { leafAt, leafCurl, leafPath, TRACKS } from '../src/game/leaf-path.ts';
+import { BEATS, nextRise, type Beats } from '../src/game/rise.ts';
+import { gapBetween, hullGap } from '../src/game/bump.ts';
+import { CHARACTERS, Turns } from '../src/game/character.ts';
 import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
-import { CAPACITY, Cup, holds, MAX_FLOW, MIN_POUR, spillAngle, TAP, TILT_MAX } from '../src/game/cup.ts';
+import { CAPACITY, Cup, holds, MAX_FLOW, MIN_POUR, REPOSE, spillAngle, TAP, TILT_MAX } from '../src/game/cup.ts';
 import { Food, MAX_GRAINS, MAX_SPLASHES } from '../src/game/food.ts';
 import { LAYER, restOn, spread } from '../src/game/spread.ts';
 import { Back } from '../src/game/perch.ts';
@@ -37,8 +47,13 @@ test('rzut poza widok ląduje na widocznej wodzie, a daleki rzut zostaje daleko'
 
 test('karma omija kamienie, a kaczka je opływa i dociera', () => {
   OBSTACLES.solid = [{ x: 1, z: -0.7, r: 0.5 }];
+  const mask = new WaterMask();
+  mask.add(new THREE.BoxGeometry(1, 1, 1), new THREE.Matrix4().makeTranslation(1, 0, -0.7));
+  OBSTACLES.blocked = mask.blocked;
   const at = aim({ x: 1.05, z: -0.7 });
-  assert.ok(Math.hypot(at.x - 1, at.z + 0.7) >= 0.79, JSON.stringify(at));
+  assert.ok(at.x > 1.51 && at.x < 1.56, JSON.stringify(at));
+  assert.equal(aim({ x: 1.54, z: -0.7 }).x, 1.54);
+  delete OBSTACLES.blocked;
   assert.deepEqual(keepOut({ x: 3, z: 0 }, OBSTACLES.solid, 0.25), { x: 3, z: 0 });
   assert.ok(Math.hypot(swimmable({ x: 1.1, z: -0.7 }).x - 1, 0) > 0.5);
   const food = new Food();
@@ -89,12 +104,48 @@ test('kaczka opływa gałąź, nie wchodząc w nią dziobem ani ogonem', () => {
   assert.ok(closest > BODY.r - 0.03, `najbliżej ${closest}`);
 });
 
+test('płatek osiada na wierzchu gałęzi, a od boku odbija się do wody', () => {
+  const mask = new WaterMask();
+  mask.add(new THREE.BoxGeometry(0.2, 0.1, 1), new THREE.Matrix4().makeTranslation(0, 0.15, 0), false, true);
+  const food = new Food(() => 0);
+  food.hitSurface = mask.hit;
+  const top = food.spawn({ x: 0, y: 0.6, z: 0 }, { x: 0, y: 0, z: 0 });
+  const side = food.spawn({ x: -0.2, y: 0.21, z: 0 }, { x: 1, y: 0, z: 0 });
+  const edge = food.spawn({ x: 0.097, y: 0.23, z: 0.4 }, { x: 0, y: 0, z: 0 });
+  let splashes = 0;
+  for (let i = 0; i < 60; i++) food.update(1 / 60, () => splashes++);
+  assert.ok(top.alive && top.landed && Math.abs(top.from.y - 0.204) < 0.002);
+  assert.ok(side.landed && side.target.x < -0.1 && !side.surface);
+  assert.ok(top.target.x > 0.02, 'po silnym uderzeniu najpierw podskakuje');
+  assert.ok(edge.landed && !edge.surface && edge.target.x > 0.1);
+  assert.ok(food.pellets.includes(side) && !food.pellets.includes(top));
+  assert.equal(splashes, 2);
+});
+
 test('karma przy krawędzi ekranu nie ląduje w gałęzi', () => {
   const edge = clampToView({ x: -50, z: -2 });
-  OBSTACLES.twigs = [{ x: edge.x, z: edge.z, r: 0.18 }, { x: edge.x + 0.3, z: edge.z, r: 0.18 }];
+  const mask = new WaterMask();
+  mask.add(new THREE.BoxGeometry(0.6, 0.1, 0.1), new THREE.Matrix4().makeTranslation(edge.x, 0, edge.z));
+  OBSTACLES.blocked = mask.blocked;
   const at = aim({ x: -50, z: -2 });
-  for (const o of OBSTACLES.twigs) assert.ok(Math.hypot(at.x - o.x, at.z - o.z) > 0.37, JSON.stringify(at));
-  OBSTACLES.twigs = [];
+  delete OBSTACLES.blocked;
+  assert.ok(Math.abs(at.z - edge.z) > 0.06 && Math.abs(at.z - edge.z) < 0.1);
+  assert.deepEqual(at, clampToView(at));
+});
+
+test('płatek zatrzymuje się przy cienkiej gałęzi, pod uniesioną przepływa', (t) => {
+  const mask = new WaterMask();
+  const branch = new THREE.BoxGeometry(0.02, 0.1, 1);
+  mask.add(branch, new THREE.Matrix4());
+  mask.add(branch, new THREE.Matrix4().makeTranslation(-0.09, 0.2, 0));
+  OBSTACLES.blocked = mask.blocked;
+  t.after(() => { delete OBSTACLES.blocked; });
+  const food = new Food(() => 0.99);
+  const grain = food.spawn({ x: -0.09, y: 0.4, z: 0 }, { x: 0, y: 0, z: 0 });
+  assert.ok(grain.target.x < -0.03 && grain.target.x > -0.05);
+  food.update(1, () => {});
+  food.tug(grain, { x: 0.1, z: 0 }, 0.2);
+  assert.ok(grain.target.x < -0.03);
 });
 
 /** Tyle sekund wystarcza, żeby dopłynąć w naturalnym tempie i zjeść. */
@@ -113,7 +164,7 @@ test('kaczka płynie w naturalnym tempie, rozpędza się i hamuje płynnie', () 
     assert.ok(Math.abs(duck.speed - speed) < 0.03, `skok prędkości: ${speed} -> ${duck.speed}`);
     assert.ok(Math.abs(duck.heading - heading) < 0.045, 'skok kierunku');
   }
-  assert.ok(fastest > 0.6 && fastest <= 0.7, String(fastest));
+  assert.ok(fastest > 0.6 && fastest <= DASH, String(fastest));
   assert.equal(duck.eaten, 1);
 });
 
@@ -208,9 +259,9 @@ test('nieruchomy kubek przy małym przechyle przestaje sypać, a potrząsanie zw
   assert.ok(hold(cup, 0.75, 3) > 0);
   assert.equal(hold(cup, 0.75, 2), 0, 'po chwili przestaje');
   const shaken = hold(cup, 0.75, 1, 1.5);
-  assert.ok(shaken > 6 && shaken < 120, `małe porcje: ${shaken}`);
+  assert.ok(shaken > 18 && shaken < 360, `małe porcje: ${shaken}`);
   const gentle = new Cup(), steep = new Cup();
-  gentle.count = steep.count = 200;
+  gentle.count = steep.count = 600;
   const small = hold(gentle, 0.9, 0.25, 1.5);
   const large = hold(steep, 1.6, 0.25, 1.5);
   assert.ok(large > small * 2, `${large} > ${small}`);
@@ -587,6 +638,10 @@ test('płatek z grzbietu znika zjedzony: wydłubany przy czyszczeniu piór albo 
   const other = new DuckBrain({ x: 0, z: 0.05 }, () => 0.5);
   other.heading = Math.PI;
   dropFlake(food, 0, -0.7);
+  fall(food, [carrier], 1);
+  other.update(1 / 60, food);
+  assert.equal(other.state, 'swim', 'bez ochoty nie rusza się po cudzy płatek');
+  other.tempt(food.pellets[0]!, 1);
   for (let i = 0; i < 60 * 8; i++) {
     food.update(1 / 60, () => {}, [carrier, other]);
     other.update(1 / 60, food);
@@ -595,7 +650,8 @@ test('płatek z grzbietu znika zjedzony: wydłubany przy czyszczeniu piór albo 
   assert.equal(other.eaten, 1);
 
   // Po płatek z dalekiego grzbietu nikt nie płynie.
-  const away = new DuckBrain({ x: 0, z: 1.2 }, () => 0.5);
+  const away = new DuckBrain({ x: 0, z: 1.9 }, () => 0.5);
+  away.treat = 1;
   dropFlake(food, 0, -0.7);
   assert.ok(food.hasFor(away), 'w locie jeszcze go widzi');
   for (let i = 0; i < 60; i++) food.update(1 / 60, () => {}, [carrier]);
@@ -608,18 +664,37 @@ test('z większą ilością karmy na grzbiecie kaczka staje i ją strzepuje, z p
     const food = new Food(() => 0.01);
     for (let i = 0; i < count; i++) dropFlake(food, ((i % 5) - 2) * 0.02, -0.7 + (Math.floor(i / 5) - 2) * 0.03);
     let shaking = 0;
-    for (let i = 0; i < 60 * 5; i++) {
+    for (let i = 0; i < 60 * 7; i++) {
       food.update(1 / 60, () => {}, [duck]);
       duck.update(1 / 60, food);
-      duck.gesture = duck.state === 'shake' ? 'shake' : null; // to w grze robi widok
+      duck.gesture = duck.state === 'shake' ? (duck.vigorous ? 'flap' : 'shake') : null; // to w grze robi widok
       if (duck.state === 'shake') shaking++;
     }
     assert.equal(shaking > 0, shakes, `${count} płatków: ${shaking}`);
     if (shakes) {
-      assert.ok(shaking < 60 * 3, 'krótko');
+      assert.ok(shaking < 60 * 4, 'krótko');
       assert.equal(food.countOn(duck), 0);
     } else assert.ok(food.countOn(duck) > 0, 'parę płatków zostaje');
   }
+});
+
+test('gdy lekkie otrząśnięcie nie strąci karmy z grzbietu, kaczka wstaje z machaniem skrzydłami', () => {
+  const duck = sitting();
+  let seed = 13;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const food = new Food(random);
+  for (let i = 0; i < ITCH + 14; i++) dropFlake(food, ((i % 5) - 2) * 0.02, -0.7 + ((Math.floor(i / 5) % 5) - 2) * 0.025);
+  const stages: boolean[] = [];
+  let was = 'swim';
+  for (let i = 0; i < 60 * 7; i++) {
+    food.update(1 / 60, () => {}, [duck]);
+    duck.update(1 / 60, food);
+    duck.gesture = duck.state === 'shake' && duck.stateTime > 0.15 && duck.stateTime < 0.85 ? (duck.vigorous ? 'flap' : 'shake') : null;
+    if (duck.state === 'shake' && was !== 'shake') stages.push(duck.vigorous);
+    was = duck.state;
+  }
+  assert.deepEqual(stages, [false, true], 'najpierw lekkie otrząśnięcie, potem machanie skrzydłami');
+  assert.equal(food.countOn(duck), 0, 'po machaniu grzbiet jest czysty');
 });
 
 test('mało karmy na grzbiecie strzepuje otrząśnięciem, dużo machaniem, a pomiędzy bywa różnie', () => {
@@ -668,4 +743,327 @@ test('siatka złożonych skrzydeł ma wliczone kształty, a dziób dalej się ot
   assert.deepEqual(calm.geometry.morphAttributes.position, [source.morphAttributes.position[2]]);
   assert.ok(isCalm(calm, [1, 0.5, 0]), 'otwarty dziób nie wymaga pełnej siatki');
   assert.ok(!isCalm(calm, [0.9, 0.5, 0]), 'ruch skrzydła wymaga pełnej siatki');
+});
+
+test('każde podrywanie się jest inne: zmienia się liczba uderzeń, tempo i wysokość', () => {
+  const seen = new Set<Beats>();
+  let last: Beats | null = null;
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 300; i++) {
+    const rise = nextRise(last, random);
+    assert.notEqual(rise.beats, last, 'dwa razy z rzędu tyle samo uderzeń');
+    assert.ok(rise.tempo >= 0.92 && rise.tempo <= 1.08 && Math.abs(rise.extra) <= 0.015);
+    assert.ok(rise.back > 0 && rise.back < (rise.beats < 4 ? 0.012 : 0.135) && Math.abs(rise.side) < rise.back / 2, 'siada tym dalej, im mocniej machała');
+    seen.add(rise.beats);
+    last = rise.beats;
+  }
+  assert.equal(seen.size, BEATS.length, 'każda odmiana się trafia');
+  const tries = Array.from({ length: 2000 }, () => nextRise(null, random).quits);
+  const quits = tries.filter((at) => at !== null);
+  assert.ok(quits.length > 300 && quits.length < 500, `rezygnuje ${quits.length} razy na 2000`);
+  assert.ok(quits.every((at) => at < 0.8), 'rozmyśla się, zanim się rozpędzi');
+  assert.ok(BEATS.includes(nextRise(null, () => 0.999999).beats));
+});
+
+test('samica macha co jakiś czas, a skrzydło do czyszczenia unosi rzadko', () => {
+  let seed = 11;
+  const choice = new IdleChoice(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  const picks = Array.from({ length: 600 }, () => choice.next());
+  assert.equal(picks[0], 'stretch', 'zaraz po wejściu do gry macha');
+  const share = (name: string) => picks.filter((p) => p === name).length / picks.length;
+  assert.ok(share('stretch') > 0.35 && share('stretch') < 0.5, `machanie: ${share('stretch')}`);
+  assert.ok(share('under') < 0.1 && share('under') > 0, `czyszczenie pod skrzydłem: ${share('under')}`);
+  picks.forEach((_, i) => assert.ok(i + 4 > picks.length || picks.slice(i, i + 4).includes('stretch'), 'cztery ruchy z rzędu bez machania'));
+});
+
+test('karma jest sypka: stok trzyma się kubka i osuwa dopiero, gdy jest za stromy', () => {
+  const bed = new Bed();
+  const tilt = (a: number, pouring = false, shake = 0, time = 1) => {
+    for (let t = 0; t < time; t += 1 / 60) bed.update(1 / 60, { x: Math.sin(a), y: Math.cos(a), z: 0 }, pouring, shake);
+    return Math.atan2(bed.normal.x, bed.normal.y);
+  };
+  assert.equal(tilt(REPOSE + 0.1), 0, 'lekki przechył niczego nie rusza');
+  assert.ok(Math.abs(tilt(1.2, true) - (1.2 - REPOSE)) < 0.02, 'przy sypaniu stok sięga krawędzi');
+  const left = tilt(0);
+  assert.ok(left > 0.15 && left <= REPOSE, `po wyprostowaniu zostaje skos, nie tafla: ${left}`);
+  assert.ok(tilt(0, false, 1) < left - 0.05, 'potrząsanie go wyrównuje');
+});
+
+test('z kubka wypadają płatki leżące przy wylewie, a wierzch za nimi się zsuwa', () => {
+  let seed = 5;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const pile = new Pile(Array.from({ length: POOL }, () => 0.85), () => false, (i) => i > 40 && i % 15 === 0, random);
+  const lip = { x: -1, z: 0 };
+  let count = CAPACITY;
+  pile.settle(count, null);
+  assert.equal(pile.lying, TOP);
+  const away: number[] = [];
+  for (let t = 0; count > 0; t++) {
+    const out = Math.min(count, 8);
+    count -= out;
+    const taken = pile.take(out, lip);
+    assert.equal(taken.length, out, 'wypada tyle, ile ubyło, i każdy leżał na wierzchu');
+    if (count > 60) for (const i of taken) away.push(pile.flakes[i]!.x + 1);
+    pile.slide(1 / 60, 480, lip);
+    pile.settle(count, lip);
+    pile.spread();
+    if (count > 100 && t > 10) {
+      const far = pile.flakes.filter((f) => f.on && f.x > 0.2).length / pile.lying;
+      assert.ok(far > 0.15, `przy ${count} płatkach za wylewem zostaje pusto: ${far}`);
+    }
+    // Przejście przez krawędź trwa kilka klatek; tu od razu.
+    taken.forEach((i) => pile.gone(i));
+    for (const f of pile.flakes) if (f.on) assert.ok(Math.hypot(f.x, f.z) <= (f.stuck ? 0.86 : 0.8501), 'nie wychodzi przez ściankę');
+    assert.ok(pile.lying <= Math.min(TOP, count));
+  }
+  assert.equal(pile.lying, 0);
+  const mean = away.reduce((sum, d) => sum + d, 0) / away.length;
+  assert.ok(mean < 0.35 && Math.max(...away) < 1, `leżały ${mean} od wylewu, najdalszy ${Math.max(...away)}`);
+});
+
+test('krople wracają na wodę, zostawiają kręgi i nie zapychają miejsca', () => {
+  let seed = 3;
+  const spray = new Spray(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  spray.burst({ x: 1, y: 0.01, z: 2 }, 40, { x: 1, y: 0.5, z: 0 }, 0.5);
+  assert.equal(spray.flying, 40);
+  const landed: { x: number; z: number }[] = [];
+  let top = 0;
+  for (let t = 0; t < 2; t += 1 / 60) {
+    spray.update(1 / 60, (at) => landed.push(at));
+    for (let i = 0; i < DROPS; i++) if (spray.size[i]! > 0) top = Math.max(top, spray.at[i * 3 + 1]!);
+  }
+  assert.equal(landed.length, 40);
+  assert.equal(spray.flying, 0);
+  assert.ok(top > 0.02 && top < 0.2, `najwyżej ${top} m`);
+  assert.ok(landed.reduce((sum, at) => sum + at.x, 0) / 40 > 1.05, 'lecą tam, dokąd szło skrzydło');
+  spray.burst({ x: 0, y: 0, z: 0 }, DROPS * 2, { x: 0, y: 1, z: 0 }, 1);
+  assert.ok(spray.flying <= DROPS);
+});
+
+test('każdy tor opadania kończy się płasko w miejscu upadku i nie ma skoków', () => {
+  let seed = 11;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const seen = new Set<string>();
+  for (let i = 0; i < 300; i++) {
+    const path = leafPath(random, 2.2);
+    seen.add(path.track);
+    assert.ok(path.lands > 2.5 && path.lands < 9, `${path.track} spada ${path.lands} s`);
+    const last = leafAt(path, path.lands);
+    assert.ok(Math.hypot(last.x, last.z) < 1e-6, 'trafia w swoje miejsce');
+    assert.ok(Math.abs(last.leanX) + Math.abs(last.leanZ) < 0.05, `${path.track} kładzie się płasko`);
+    let before = leafAt(path, 0);
+    assert.ok(Math.abs(before.height - 2.2) < 1e-9);
+    for (let t = 1 / 60; t < path.lands; t += 1 / 60) {
+      const now = leafAt(path, t);
+      assert.ok(Math.hypot(now.x - before.x, now.z - before.z, now.height - before.height) < 0.04, `${path.track} przeskakuje`);
+      assert.ok(Math.abs(now.leanX - before.leanX) + Math.abs(now.leanZ - before.leanZ) < 0.35, `${path.track} szarpie`);
+      before = now;
+    }
+  }
+  assert.equal(seen.size, TRACKS.length);
+});
+
+test('wiatr niesie liście szybko i po skosie, a też kończą tam, gdzie mają upaść', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const average = (wind: number) => {
+    let time = 0, slope = 0;
+    for (let i = 0; i < 200; i++) {
+      const path = leafPath(random, 2.2, wind);
+      const last = leafAt(path, path.lands), first = leafAt(path, 0);
+      assert.ok(Math.hypot(last.x, last.z) < 1e-6 && Math.abs(last.leanX) + Math.abs(last.leanZ) < 0.05);
+      time += path.lands / 200;
+      slope += first.x / 2.2 / 200;
+    }
+    return { time, slope };
+  };
+  const calm = average(0), windy = average(1);
+  assert.ok(windy.time < calm.time * 0.5, `${windy.time} s zamiast ${calm.time} s`);
+  assert.ok(Math.abs(calm.slope) < 0.15 && windy.slope > 1, `skos ${calm.slope} i ${windy.slope}`);
+});
+
+test('część liści jest prawie płaska, a część wyraźnie wygięta', () => {
+  let seed = 5;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const bends = Array.from({ length: 400 }, () => Math.max(...leafCurl(random).map(Math.abs)));
+  assert.ok(bends.filter((b) => b < 0.25).length > 120);
+  assert.ok(bends.filter((b) => b > 0.4).length > 120);
+});
+
+test('liście zwykle spadają po jednym, a co jakiś czas sypie się ich dużo', () => {
+  let seed = 5;
+  const leaves = new LeafFall(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  const falls: number[] = [];
+  let gusts = 0;
+  let windy = false;
+  for (let t = 0; t < 600; t += 1 / 60) {
+    if (leaves.due(t)) falls.push(t);
+    if (leaves.gust(t) > 0 && !windy) gusts++;
+    windy = leaves.gust(t) > 0;
+  }
+  const perWindow = Array.from({ length: 120 }, (_, i) => falls.filter((t) => t >= i * 5 && t < i * 5 + 5).length);
+  assert.ok(gusts >= 7 && gusts <= 14, `podmuchów w 10 minut: ${gusts}`);
+  assert.ok(Math.max(...perWindow) >= 30, 'w podmuchu spada dużo liści');
+  assert.ok(perWindow.filter((n) => n <= 2).length > 75, 'poza podmuchami spadają tylko pojedyncze liście');
+  const busiest = Math.max(...falls.map((t) => falls.filter((other) => other <= t && other > t - 25).length));
+  assert.ok(busiest <= LEAVES, `naraz potrzeba miejsca na ${busiest} liści`);
+});
+
+test('kaczki nigdy nie wchodzą na siebie, ani pływając, ani przy karmie', () => {
+  let seed = 3;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const flock = new Flock(random);
+  const food = new Food(random);
+  let least = Infinity;
+  for (let i = 0; i < 60 * 60; i++) {
+    if (i % 900 < 30) for (let k = 0; k < 6; k++) drop(food, { x: random() * 0.6, z: -0.8 + random() * 0.6 });
+    food.update(1 / 60, () => {}, flock.ducks);
+    flock.update(1 / 60, food);
+    flock.ducks.forEach((a, n) => flock.ducks.slice(n + 1).forEach((b) => { least = Math.min(least, gapBetween(a, b).gap); }));
+  }
+  assert.ok(least > -0.01, `najgłębiej: ${least.toFixed(3)} m`);
+});
+
+test('każda kaczka pływa po swojemu i co chwilę z inną prędkością', () => {
+  let seed = 9;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const mean = CHARACTERS.map((character) => {
+    const duck = new DuckBrain({ x: 0, z: -1 }, random);
+    duck.character = character;
+    const seen: number[] = [];
+    const none = new Food();
+    for (let i = 0; i < 60 * 240; i++) {
+      duck.update(1 / 60, none);
+      if (!duck.dashing && duck.speed > 0.05) seen.push(duck.speed);
+    }
+    assert.ok(Math.max(...seen) - Math.min(...seen) > 0.1, 'prędkość się zmienia');
+    return seen.reduce((sum, v) => sum + v, 0) / seen.length;
+  });
+  assert.ok(mean[0]! > mean[2]! * 1.3, `żywa ${mean[0]!.toFixed(2)}, spokojna ${mean[2]!.toFixed(2)}`);
+});
+
+test('kadłub rozsuwa karmę na wodzie, a tę przed dziobem zostawia', () => {
+  const food = new Food(() => 0.01);
+  const duck = { ...sitting(), position: { x: 0, z: -0.7 }, heading: 0, speed: 0.3 };
+  const flakes = [-0.15, 0, 0.15].flatMap((x) => [-0.4, -0.2, 0, 0.1].map((z) => drop(food, { x, z: -0.7 + z })));
+  const ahead = drop(food, { x: 0, z: -0.7 + 0.5 });
+  fall(food, [], 1);
+  const { x, z } = ahead.target;
+  duck.back = null; // tylko woda, bez łapania na grzbiet
+  for (let i = 0; i < 60 * 2; i++) food.update(1 / 60, () => {}, [duck]);
+  for (const f of flakes) assert.ok(hullGap(duck, f.target) > -0.005, `w kadłubie: ${JSON.stringify(f.target)}`);
+  assert.deepEqual(ahead.target, { x, z });
+  assert.ok(new Set(flakes.map((f) => f.target.x.toFixed(3) + f.target.z.toFixed(3))).size > 9, 'nie zbijają się w jedno miejsce');
+});
+
+test('dwie kaczki nie zaczynają tego samego ruchu prawie naraz', () => {
+  const turns = new Turns(3);
+  assert.ok(turns.take('stretch', 10));
+  assert.ok(!turns.take('stretch', 12) && turns.take('preen', 12));
+  assert.ok(turns.take('stretch', 13.1));
+});
+
+/** Kaczka z płatkami na grzbiecie i druga o krok od niej, obrócona do niej bokiem; `seed` losuje jej decyzje. */
+const nibbling = (seed: number, flakes = 1) => {
+  let at = seed;
+  const random = () => (at = (at * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 5; i++) random();
+  const flock = new Flock(random);
+  const food = new Food(() => 0.01);
+  flock.setCount(2);
+  const [duck, host] = flock.ducks as [DuckBrain, DuckBrain];
+  Object.assign(host, { back: dome(), position: { x: 0, z: -0.7 }, heading: 0 });
+  Object.assign(duck, { position: { x: 1.1, z: -0.7 }, heading: -Math.PI / 2 });
+  for (let i = 0; i < flakes; i++) dropFlake(food, 0.02 + (i % 3) * 0.02, -0.7 + (Math.floor(i / 3) - 2) * 0.03);
+  fall(food, [host], 1);
+  const step = () => { food.update(1 / 60, () => {}, flock.ducks); flock.update(1 / 60, food); };
+  return { flock, food, duck, host, step };
+};
+
+test('w płatek na grzbiecie stojącej kaczki trafia jednym szybkim dziobnięciem, od razu', () => {
+  const ways = new Set<boolean>();
+  for (let seed = 1; seed <= 24; seed++) {
+    const { food, duck, host, step } = nibbling(seed * 991);
+    duck.tempt(food.pellets[0]!, 1);
+    let pecks = 0, time = 0, was = duck.state;
+    for (; time < 6 && food.countOn(host); time += 1 / 60) {
+      host.resting = 1; // stoi
+      host.stateTime = 0;
+      Object.assign(host, { still: 9 });
+      step();
+      if (duck.state === 'peck' && was !== 'peck') pecks++;
+      if (time < 0.05) assert.equal(duck.state, 'approach', 'rusza bez zwłoki');
+      was = duck.state;
+    }
+    assert.equal(food.countOn(host), 0, `${seed}: nie zjadła`);
+    assert.equal(pecks, 1, `${seed}: dziobnięć ${pecks}`);
+    assert.ok(time < 2.5, `${seed}: ${time} s`);
+    ways.add(duck.flat);
+  }
+  assert.equal(ways.size, 2, 'raz z góry, raz płasko');
+});
+
+test('gdy kaczka z płatkiem ucieka, dziób chybia, a ona goni albo się cofa', () => {
+  const after = new Set<string>();
+  for (let seed = 1; seed <= 30; seed++) {
+    const { food, duck, host, step } = nibbling(seed * 677);
+    duck.tempt(food.pellets[0]!, 1);
+    for (let i = 0; i < 300 && duck.state !== 'peck'; i++) { Object.assign(host, { still: 9 }); step(); }
+    assert.equal(duck.state, 'peck');
+    for (let i = 0; i < 60 && duck.state === 'peck'; i++) {
+      host.shove({ x: host.position.x, z: host.position.z + 0.45 / 60 });
+      step();
+    }
+    assert.equal(duck.eaten, 0, 'zjadła płatek, którego nie dotknęła');
+    after.add(duck.state);
+  }
+  assert.deepEqual([...after].sort(), ['approach', 'retreat']);
+});
+
+test('po karmę z cudzego grzbietu kaczki podpływają tylko czasami i pojedynczo', () => {
+  const { flock, food, host, step } = nibbling(21, 15);
+  flock.setCount(5);
+  let visits = 0, was = 0;
+  for (let i = 0; i < 60 * 120; i++) {
+    host.gesture = null;
+    step();
+    const now = flock.ducks.filter((d) => d.treat > 0).length;
+    assert.ok(now <= 1, 'dwie naraz');
+    if (now > was) visits++;
+    was = now;
+  }
+  assert.ok(visits >= 2 && visits <= 9, `wizyt w 2 minuty: ${visits}`);
+  assert.ok(flock.eaten > 0 && host.eaten === 0, `zjedzone: ${flock.eaten}`);
+});
+
+test('patyczki płyną i obracają się każdy po swojemu, zostają przy brzegu i nie wchodzą w głaz ani w siebie', () => {
+  const rock = { x: -1.6, z: 1.65, r: 0.35 };
+  const sticks = [[-1.1, 2.1, 1.2, 0.18], [-1.3, 2.2, 0.4, 0.1], [-0.9, 2.1, 2.6, 0.09], [-1.2, 1.9, 2, 0.1], [-0.8, 2.25, 0.3, 0.15]]
+    .map(([x, z, turn, half]) => ({ x: x!, z: z!, turn: turn!, half: half!, thick: 0.02 }));
+  const twigs = new Twigs(sticks, [rock]);
+  const start = sticks.map((_, i) => twigs.pose(i));
+  const turned = sticks.map(() => 0);
+  const moved = sticks.map(() => 0);
+  let uneven = 0;
+  for (let k = 0; k < 60 * 120; k++) {
+    if (k % 900 === 0) twigs.ripple({ x: -0.5, z: 1.6 }, 0.8);
+    twigs.update(1 / 60, k / 60, 0.7, []);
+    const now = sticks.map((_, i) => twigs.pose(i));
+    now.forEach((p, i) => {
+      const s = start[i]!, half = sticks[i]!.half;
+      const twist = p.turn - s.turn;
+      turned[i] = Math.max(turned[i]!, Math.abs(Math.atan2(Math.sin(twist), Math.cos(twist))));
+      moved[i] = Math.max(moved[i]!, Math.hypot(p.x - s.x, p.z - s.z));
+      for (const side of [-1, 0, 1]) {
+        const d = Math.hypot(p.x + side * half * Math.sin(p.turn) - rock.x, p.z + side * half * Math.cos(p.turn) - rock.z);
+        assert.ok(d > rock.r, `patyczek ${i} w głazie`);
+      }
+    });
+    const shift = now.map((p, i) => p.x - start[i]!.x);
+    uneven = Math.max(uneven, Math.max(...shift) - Math.min(...shift));
+  }
+  assert.ok(Math.min(...moved) > 0.02 && Math.max(...moved) < 0.4, `przesunięcia ${moved}`);
+  assert.ok(Math.min(...turned) > 0.08, `obroty ${turned}`);
+  assert.ok(uneven > 0.03, `ruszają się jednakowo: ${uneven}`);
 });

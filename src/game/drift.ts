@@ -24,7 +24,7 @@ export class Drift {
     if (this.rings.length > 24) this.rings.shift();
   }
 
-  update(dt: number, places: Float32Array, bodies: readonly number[], ducks: readonly Swimmer[], wind: Point, home?: Float32Array): void {
+  update(dt: number, places: Float32Array, bodies: readonly number[], ducks: readonly Swimmer[], wind: Point | ((x: number, z: number) => Point), home?: Float32Array): void {
     for (const ring of this.rings) ring.age += dt;
     this.rings = this.rings.filter((r) => r.age < RING_LIFE);
     const slow = Math.exp(-DRAG * dt);
@@ -33,8 +33,9 @@ export class Drift {
       let x = places[i * 4]!;
       let z = places[i * 4 + 1]!;
       // Do prędkości wiatru liść dochodzi stopniowo.
-      let vx = wind.x + (v[i * 2]! - wind.x) * slow;
-      let vz = wind.z + (v[i * 2 + 1]! - wind.z) * slow;
+      const flow = typeof wind === 'function' ? wind(x, z) : wind;
+      let vx = flow.x + (v[i * 2]! - flow.x) * slow;
+      let vz = flow.z + (v[i * 2 + 1]! - flow.z) * slow;
       if (home) {
         vx += (home[i * 2]! - x) * SHORE * dt;
         vz += (home[i * 2 + 1]! - z) * SHORE * dt;

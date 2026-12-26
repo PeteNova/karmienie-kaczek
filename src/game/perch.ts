@@ -72,11 +72,13 @@ export interface Carrier {
   heading: number;
   speed: number;
   spin: number;
+  /** Jak naprawdę się przesuwa (m/s), razem ze spychaniem przez inne. */
+  moved: Point;
   back: Back | null;
   /** Przechył całej kaczki (rad), ustawia widok. */
   tilt: { pitch: number; roll: number };
-  /** Otrzepuje się albo czyści pióra. */
-  gesture: 'shake' | 'preen' | null;
+  /** Otrzepuje się, macha skrzydłami albo czyści pióra. */
+  gesture: 'shake' | 'flap' | 'preen' | null;
   /** Sekundy nurkowania. */
   tipping: number;
   /** Środek głowy w świecie, ustawia widok. */
@@ -164,7 +166,12 @@ export function ride(perch: Perch, dt: number, at: Spot, random: () => number): 
   const back = on.back!;
   place(perch, at);
   if (on.tipping > 0) return launch(perch, at, 0.1, random);
-  if (on.gesture === 'shake' && random() < 1 - Math.exp(-4 * dt)) return fling(perch, at, random);
+  // Machanie skrzydłami strąca prawie wszystko; lekkie otrząśnięcie zrzuca luźniejsze płatki, część może zostać.
+  if (on.gesture === 'flap' && random() < 1 - Math.exp(-5.5 * dt)) return fling(perch, at, random);
+  if (on.gesture === 'shake') {
+    const loose = Math.max(0.18, 1.35 - perch.grip) + Math.abs(perch.u) * 3;
+    if (random() < 1 - Math.exp(-1.15 * loose * dt)) return fling(perch, at, random);
+  }
   // Czyszcząc pióra, sięga dziobem po płatki na swoim grzbiecie.
   if (on.gesture === 'preen' && random() < 1 - Math.exp(-1.5 * dt)) return 'eaten';
 
@@ -212,7 +219,7 @@ export function ride(perch: Perch, dt: number, at: Spot, random: () => number): 
  */
 export function hit(duck: Carrier, was: Spot, now: Spot, velocity: Spot, grip: number): Perch | Launch | null {
   // Z otrzepującej się kaczki nic nie da się złapać na pióra.
-  if (!duck.back || duck.gesture === 'shake' || Math.hypot(now.x - duck.position.x, now.z - duck.position.z) > 0.7) return null;
+  if (!duck.back || duck.gesture === 'shake' || duck.gesture === 'flap' || Math.hypot(now.x - duck.position.x, now.z - duck.position.z) > 0.7) return null;
   const head = duck.head;
   if (head) {
     const x = now.x - head.x;

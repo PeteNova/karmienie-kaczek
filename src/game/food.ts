@@ -1,19 +1,44 @@
 // Ziarna poza kubkiem: spadające i pływające. Stała pula, więc w czasie gry nic nie powstaje.
 import { hit, ride, type Carrier, type Launch } from './perch.ts';
 import type { Perch } from './perch.ts';
-import { aim, type Point } from './pond.ts';
+import { KEEL, pushOut } from './bump.ts';
+import { aim, clampToView, driftTo, OBSTACLES, type Point } from './pond.ts';
 
-export const MAX_GRAINS = 960;
+export const MAX_GRAINS = 2880;
 export const GRAVITY = 9.81;
 const SINK_AFTER = 40;
-/** Po płatek na grzbiecie innej kaczki sięga się szyją; nikt za nim nie płynie. */
-export const BACK_REACH = 0.85;
+/** Po płatki na grzbiecie innej kaczki podpływa się z takiej odległości (m). */
+export const BACK_REACH = 2.2;
 /** Ziarna, które wpadają bliżej siebie i prawie naraz, robią jeden krąg. */
 const MERGE = 0.2;
 const MERGE_TIME = 0.15;
+const REACHED = KEEL.r + 0.154; // m od grzbietu: dalej kadłub nie odsuwa żadnego płatka
 export const MAX_SPLASHES = 3; // kręgów na klatkę
 
 export interface Vec3 { x: number; y: number; z: number }
+
+// Krótka droga po wodzie do zasięgu dzioba. Każdy krok sprawdza cały odcinek.
+function waterPath(start: Point, duck: Point): Point[] {
+  const queue = [{ ...start, parent: -1 }];
+  const seen = new Set<number>();
+  const path: Point[] = [];
+  for (let i = 0; i < queue.length && i < 1800; i++) {
+    const p = queue[i]!;
+    if (Math.hypot(p.x - duck.x, p.z - duck.z) < 0.39) {
+      for (let j = i; j > 0; j = queue[j]!.parent) path.push(queue[j]!);
+      break;
+    }
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
+      if (!x && !z) continue;
+      const q = { x: p.x + x * 0.05, z: p.z + z * 0.05, parent: i };
+      const id = Math.round(q.x * 20) * 1024 + Math.round(q.z * 20);
+      if (seen.has(id) || driftTo(p, q) !== q) continue;
+      seen.add(id);
+      queue.push(q);
+    }
+  }
+  return path;
+}
 
 export interface Grain {
   /** Numer miejsca w puli (i w siatce na ekranie). */
@@ -30,15 +55,69 @@ export interface Grain {
   /** Czas lotu do wody w sekundach. */
   flight: number;
   landed: boolean;
+  surface?: Vec3 | null;
+  wood?: boolean;
+  stranded?: boolean;
+  /** Jak wyglądał, gdy wypadał z kubka: obrót, rozmiar (m; 0 = zwykły) i barwa. */
+  readonly look: { turn: { x: number; y: number; z: number; w: number }; size: number; hue: number };
   /** Miejsce na grzbiecie kaczki, gdy tam leży; wtedy `from` to jego miejsce w świecie. */
   perch: Perch | null;
 }
 
 export class Food {
+  hitSurface?: (from: Vec3, speed: Vec3, flight: number) => { time: number; normal: Vec3; wood: boolean } | null;
+  private resting: Grain[] = [];
+  private pursuit = new WeakMap<Grain, { best: number; since: number; retry: number; path?: Point[] }>();
+
+  /** Przy przeszkodzie woda wciągana przez kaczkę może zabrać płatek bokiem. */
+  approach(grain: Grain, duck: Point, dt: number): void {
+    if (!grain.landed || !OBSTACLES.blocked || grain.stranded) return;
+    const d = Math.hypot(grain.target.x - duck.x, grain.target.z - duck.z);
+    let watch = this.pursuit.get(grain);
+    if (!watch || (!watch.path && d < watch.best - 0.04)) {
+      watch = { best: d, since: this.time, retry: 0 };
+      this.pursuit.set(grain, watch);
+    }
+    const delay = this.time - watch.since;
+    if (delay < 2) return;
+    if (delay > 9) {
+      grain.stranded = true;
+      this.retire(grain);
+      return;
+    }
+    if (d > 1.65 || d < 0.44) return;
+    if (this.time >= watch.retry) {
+      watch.path = waterPath(grain.target, duck);
+      watch.retry = this.time + 1.5;
+    }
+    const next = watch.path?.at(-1);
+    if (!next) return;
+    this.tug(grain, next, dt * 0.18);
+    if (Math.hypot(grain.target.x - next.x, grain.target.z - next.z) < 0.001) watch.path?.pop();
+  }
+
+  private trace(grain: Grain): void {
+    const { from, velocity } = grain;
+    const hit = this.hitSurface?.(from, velocity, grain.flight);
+    grain.surface = hit?.normal;
+    grain.wood = hit?.wood;
+    if (hit) {
+      grain.flight = hit.time;
+      grain.target = { x: from.x + velocity.x * hit.time, z: from.z + velocity.z * hit.time };
+      grain.splay.x = grain.splay.z = 0;
+    }
+  }
+
+  private retire(grain: Grain): void {
+    this.pellets.splice(this.pellets.indexOf(grain), 1);
+    this.resting.push(grain);
+  }
+
   /** Ziarna w powietrzu i na wodzie, od najstarszych. */
   readonly pellets: Grain[] = [];
   readonly slots: readonly Grain[];
   /** Miejsca w puli, które widok musi przepisać; `version` rośnie przy każdej zmianie. */
+  private turn = 0; // które płatki są teraz łagodnie odsuwane
   readonly changed = new Uint8Array(MAX_GRAINS);
   version = 0;
   time = 0;
@@ -54,7 +133,7 @@ export class Food {
     this.random = random;
     this.slots = Array.from({ length: MAX_GRAINS }, (_, slot): Grain => ({
       slot, alive: false, landed: false, born: 0, flight: 0, perch: null,
-      target: { x: 0, z: 0 }, from: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, splay: { x: 0, z: 0 },
+      target: { x: 0, z: 0 }, from: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, splay: { x: 0, z: 0 }, look: { turn: { x: 0, y: 0, z: 0, w: 1 }, size: 0, hue: slot },
     }));
     this.free = [...this.slots].reverse();
   }
@@ -64,27 +143,36 @@ export class Food {
    * wodzie. `late`: ile sekund temu wyleciało (żeby strumień był ciągły, a nie porcjami co klatkę).
    */
   spawn(from: Vec3, velocity: Vec3, scatter = 0, late = 0): Grain {
-    if (!this.free.length) this.remove(this.pellets[0]!); // najstarsze tonie
+    if (!this.free.length) this.remove(this.resting[0] ?? this.pellets[0]!); // najstarsze tonie
     const grain = this.free.pop()!;
+    this.pursuit.delete(grain);
+    grain.stranded = false;
     const noise = () => (this.random() + this.random() - 1) * scatter;
     const vy = velocity.y + noise() * 0.5;
     const flight = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * from.y)) / GRAVITY;
     const thrown = { x: from.x + (velocity.x + noise()) * flight, z: from.z + (velocity.z + noise()) * flight };
-    let land = aim(thrown);
+    let land = clampToView(thrown);
     // To, co poleciałoby za bliską granicę, rozsypuje się przed nią, a nie w równy rząd.
-    if (thrown.z - land.z > 0.02) land = aim({ x: land.x, z: land.z - this.random() * 0.3 });
+    if (thrown.z - land.z > 0.02) land = clampToView({ x: land.x, z: land.z - this.random() * 0.3 });
     const angle = this.random() * Math.PI * 2;
     const drift = this.random() * 0.16;
-    grain.target = aim({ x: land.x + Math.cos(angle) * drift, z: land.z + Math.sin(angle) * drift });
     Object.assign(grain.from, from);
     grain.velocity.x = (land.x - from.x) / flight;
     grain.velocity.y = vy;
     grain.velocity.z = (land.z - from.z) / flight;
-    grain.splay.x = grain.target.x - land.x;
-    grain.splay.z = grain.target.z - land.z;
-    grain.born = this.time - late;
     grain.flight = flight;
+    this.trace(grain);
+    if (!grain.surface) {
+      land = aim(land);
+      grain.velocity.x = (land.x - from.x) / flight;
+      grain.velocity.z = (land.z - from.z) / flight;
+      grain.target = driftTo(land, clampToView({ x: land.x + Math.cos(angle) * drift, z: land.z + Math.sin(angle) * drift }));
+      grain.splay.x = grain.target.x - land.x;
+      grain.splay.z = grain.target.z - land.z;
+    }
+    grain.born = this.time - late;
     grain.landed = false;
+    grain.look.size = 0;
     grain.alive = true;
     this.falling++;
     this.pellets.push(grain);
@@ -93,12 +181,13 @@ export class Food {
   }
 
   /**
-   * Czy ta kaczka może się teraz zająć tym płatkiem: na wodzie i w locie zawsze, na grzbiecie tylko u
-   * sąsiadki w zasięgu szyi.
+   * Czy ta kaczka może się teraz zająć tym płatkiem: na wodzie i w locie zawsze, na grzbiecie tylko gdy
+   * naszła ją na to ochota (`treat`), u innej w pobliżu, która akurat się nie otrzepuje i nie nurkuje.
    */
-  open(grain: Grain, duck: { position: Point }): boolean {
+  open(grain: Grain, duck: { position: Point; treat: number }): boolean {
+    if (grain.surface || grain.stranded) return false;
     const on = grain.perch?.on;
-    return !on || (on !== duck && Math.hypot(grain.target.x - duck.position.x, grain.target.z - duck.position.z) <= BACK_REACH);
+    return !on || (duck.treat > 0 && (on as unknown) !== duck && on.gesture !== 'shake' && on.gesture !== 'flap' && on.tipping <= 0 && Math.hypot(grain.target.x - duck.position.x, grain.target.z - duck.position.z) <= BACK_REACH);
   }
 
   /** Ile płatków ta kaczka ma na grzbiecie. */
@@ -108,8 +197,18 @@ export class Food {
     return n;
   }
 
+  /** Ile płatków leży na grzbietach kaczek. */
+  get carried(): number {
+    return this.perched;
+  }
+
+  /** Czy jest coś poza grzbietami kaczek. */
+  get loose(): boolean {
+    return this.pellets.length > this.perched;
+  }
+
   /** Czy jest coś, czym ta kaczka może się teraz zająć. */
-  hasFor(duck: { position: Point }): boolean {
+  hasFor(duck: { position: Point; treat: number }): boolean {
     return this.pellets.length > this.perched || this.pellets.some((p) => this.open(p, duck));
   }
 
@@ -119,20 +218,64 @@ export class Food {
    */
   update(dt: number, onSplash: (at: Point, grains: number) => void, ducks: readonly Carrier[] = []): void {
     this.time += dt;
+    for (let i = this.resting.length - 1; i >= 0; i--) {
+      const grain = this.resting[i]!;
+      if (this.time - grain.born >= SINK_AFTER) this.remove(grain);
+    }
     // Najstarsze są na początku, więc wystarczy zajrzeć tam. Te na kaczkach nie toną.
     for (let i = 0; i < this.pellets.length && this.time - this.pellets[i]!.born >= SINK_AFTER;) {
       if (this.pellets[i]!.perch) i++;
       else this.remove(this.pellets[i]!);
     }
     if (this.perched) this.rideDucks(dt, ducks);
+    if (ducks.length) this.part(dt, ducks);
     if (!this.falling) return;
     if (ducks.length) this.catchOnDucks(dt, ducks);
     const first = this.next;
     let made = 0;
-    for (const grain of this.pellets) {
+    for (let i = 0; i < this.pellets.length; i++) {
+      const grain = this.pellets[i]!;
       if (grain.landed || this.time - grain.born < grain.flight) continue;
       grain.landed = true;
       this.falling--;
+      if (grain.surface) {
+        const t = grain.flight;
+        const n = grain.surface;
+        const v = grain.velocity;
+        const vy = v.y - GRAVITY * t;
+        const inward = Math.min(0, v.x * n.x + vy * n.y + v.z * n.z);
+        const y = grain.from.y + t * (grain.velocity.y - GRAVITY * t / 2);
+        // Na drewnie płatek potrzebuje oparcia także po bokach. Szybki lot kończy
+        // się najpierw krótkim odbiciem, nawet na płaskiej części gałęzi.
+        const rest = grain.wood
+          ? n.y >= 0.945 && -inward < 1.35 && Math.hypot(v.x, v.z) < 0.6 && this.supported(grain.target, y)
+          : n.y >= 0.87;
+        const offset = rest ? 0.004 : 0.012;
+        grain.from.x = grain.target.x + n.x * offset;
+        grain.from.z = grain.target.z + n.z * offset;
+        grain.from.y = Math.max(0.002, y + n.y * offset);
+        if (!rest) {
+          // Drewno tłumi ruch wzdłuż powierzchni. W poprzek zostaje małe odbicie.
+          const bounce = grain.wood ? 0.045 + 0.12 * ((grain.slot * 0.618) % 1) : 0.2;
+          const push = 0.09 - (0.36 + bounce) * inward;
+          const velocity = { x: 0.36 * v.x + push * n.x, y: 0.36 * vy + push * n.y, z: 0.36 * v.z + push * n.z };
+          if (grain.wood && n.y > 0.65) {
+            const spin = grain.slot * 2.4 + grain.target.z * 17;
+            const kick = Math.min(0.35, 0.11 - 0.07 * inward);
+            velocity.x += Math.cos(spin) * kick;
+            velocity.z += Math.sin(spin) * kick;
+          }
+          grain.landed = false;
+          this.falling++;
+          this.relaunch(grain, { from: grain.from, velocity });
+          i--;
+          continue;
+        }
+        this.retire(grain);
+        this.touch(grain);
+        i--;
+        continue;
+      }
       const near = this.splashes.find((s) => this.time - s.time < MERGE_TIME
         && Math.hypot(s.at.x - grain.target.x, s.at.z - grain.target.z) < MERGE);
       if (near) {
@@ -150,6 +293,43 @@ export class Food {
     for (let i = 0; i < made; i++) {
       const splash = this.splashes[(first + i) % this.splashes.length]!;
       onSplash(splash.at, splash.count);
+    }
+  }
+
+  private supported(at: Point, y: number): boolean {
+    const holds = (dx: number, dz: number) => {
+      const below = this.hitSurface?.({ x: at.x + dx, y: y + 0.013, z: at.z + dz }, { x: 0, y: -1, z: 0 }, 0.02);
+      return below && below.normal.y > 0.62;
+    };
+    const across = (x: number, z: number) => holds(x, z) && holds(-x, -z);
+    return !!((across(0.012, 0) && across(0, 0.006)) || (across(0, 0.012) && across(0.006, 0)));
+  }
+
+  /** Kadłuby rozsuwają pływającą karmę: opływa kaczkę, a ta przed dziobem zostaje na swoim miejscu. */
+  private part(dt: number, ducks: readonly Carrier[]): void {
+    this.turn = (this.turn + 1) % 4;
+    for (const duck of ducks) {
+      const { x, z } = duck.position;
+      const fx = Math.sin(duck.heading), fz = Math.cos(duck.heading);
+      const soft = Math.min(1, 4 * dt * (0.8 + 5 * Math.abs(duck.speed)));
+      for (const grain of this.pellets) {
+        const at = grain.target;
+        const dx = at.x - x, dz = at.z - z;
+        if (!grain.landed || dx > 0.6 || dx < -0.6 || dz > 0.6 || dz < -0.6) continue;
+        const along = Math.min(KEEL.to, Math.max(KEEL.from, dx * fx + dz * fz));
+        const far = (dx - fx * along) ** 2 + (dz - fz * along) ** 2;
+        if (far >= REACHED ** 2) continue;
+        const gap = Math.sqrt(far) - KEEL.r;
+        // Zetknięcie rozsuwa od razu, a łagodne odsuwanie na wodzie wystarczy liczyć co czwarty krok.
+        if (gap >= 0 && grain.slot % 4 !== this.turn) continue;
+        // Fala od kadłuba odsuwa każdy płatek na inną odległość, więc przy burcie nie układają się w sznurek.
+        const share = ((grain.slot * 37) % 101) / 100;
+        const wanted = 0.004 + 0.15 * share * share;
+        const deep = wanted - gap;
+        if (deep <= 0.001) continue;
+        const free = pushOut(duck, at, Math.max(deep - wanted, deep * (gap >= 0 ? soft : soft / 4)));
+        this.move(grain, free);
+      }
     }
   }
 
@@ -197,6 +377,7 @@ export class Food {
         const found = hit(duck, was, now, speed, 0.75 + ((grain.slot * 13) % 7) / 12);
         if (!found) continue;
         if ('on' in found) {
+          grain.surface = null;
           grain.perch = found;
           grain.flight = Infinity;
           grain.splay.x = grain.splay.z = 0;
@@ -221,7 +402,7 @@ export class Food {
       this.falling++;
     }
     const flight = (velocity.y + Math.sqrt(velocity.y * velocity.y + 2 * GRAVITY * from.y)) / GRAVITY;
-    const land = aim({ x: from.x + velocity.x * flight, z: from.z + velocity.z * flight });
+    const land = { x: from.x + velocity.x * flight, z: from.z + velocity.z * flight };
     Object.assign(grain.from, from);
     grain.velocity.x = (land.x - from.x) / flight;
     grain.velocity.y = velocity.y;
@@ -231,10 +412,16 @@ export class Food {
     grain.born = this.time;
     grain.flight = flight;
     grain.landed = false;
+    this.trace(grain);
+    if (!grain.surface) {
+      grain.target = aim(land);
+      grain.velocity.x = (grain.target.x - from.x) / flight;
+      grain.velocity.z = (grain.target.z - from.z) / flight;
+    }
     // Lista idzie od najstarszych.
     const i = this.pellets.indexOf(grain);
-    this.pellets.copyWithin(i, i + 1);
-    this.pellets[this.pellets.length - 1] = grain;
+    this.pellets.splice(i, 1);
+    this.pellets.push(grain);
     this.touch(grain);
   }
 
@@ -245,17 +432,23 @@ export class Food {
     const d = Math.hypot(dx, dz);
     if (!grain.alive || !grain.landed || d < 1e-4) return;
     const part = Math.min(1, step / d);
-    grain.target = { x: grain.target.x + dx * part, z: grain.target.z + dz * part };
-    grain.splay.x += dx * part;
-    grain.splay.z += dz * part;
+    this.move(grain, { x: grain.target.x + dx * part, z: grain.target.z + dz * part });
+  }
+
+  private move(grain: Grain, point: Point): void {
+    const at = grain.target;
+    const to = driftTo(at, point);
+    grain.splay.x += to.x - at.x;
+    grain.splay.z += to.z - at.z;
+    grain.target = to;
     this.touch(grain);
   }
 
   remove(grain: Grain): void {
     if (!grain.alive) return;
     const i = this.pellets.indexOf(grain);
-    this.pellets.copyWithin(i, i + 1);
-    this.pellets.pop();
+    if (i >= 0) this.pellets.splice(i, 1);
+    else this.resting.splice(this.resting.indexOf(grain), 1);
     grain.alive = false;
     if (grain.perch) {
       grain.perch = null;

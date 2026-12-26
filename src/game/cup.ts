@@ -2,11 +2,12 @@
 // nie ma: jest tylko ich liczba, a z niej i z kąta wynika, gdzie leży powierzchnia.
 import type { Point } from './pond.ts';
 
-export const CAPACITY = 480;
+/** Tyle płatków wygląda na pełny kubek tej objętości; strumień i kęsy kaczek są do tego dobrane. */
+export const CAPACITY = 1440;
 /** Wnętrze kubka jako walec (metry); te same liczby ma model w scene/bucket.ts. */
 export const CUP = { radius: 0.16, height: 0.33 };
 /** Pełny kubek sięga tej części wysokości, więc stojąc prosto nie gubi ziaren. */
-const LEVEL = 0.86;
+const LEVEL = 0.91;
 export const TILT_MAX = 2.4; // rad: prawie dnem do góry
 /** Płatki trzymają się siebie: zsuwają się dopiero o tyle później niż woda (rad). */
 export const REPOSE = 0.3;
@@ -15,7 +16,7 @@ const TILT_FAST = 2.6; // rad/s na początku przechylania
 const TILT_SLOW = 0.6; // i przy końcu
 /** Krótkie kliknięcie (do tylu sekund) przechyla kubek na chwilę i wysypuje parę płatków. */
 const TAP_TIME = 0.25;
-export const TAP = 8;
+export const TAP = 16;
 const TAP_TILT = 1.05; // tak daleko kubek się wtedy kładzie, żeby było widać, skąd lecą
 const TAP_SPEED = 3.5; // rad/s
 const TAP_HOLD = 0.3; // s: tyle zostaje przechylony, póki płatki widać przy krawędzi
@@ -23,7 +24,7 @@ const TAP_HOLD = 0.3; // s: tyle zostaje przechylony, póki płatki widać przy 
 const REST_TILT = 1.3;
 /** Przy mniejszym przechyle nic nie wypada: płatki przeleciałyby przez kubek i wyszły dnem. */
 export const MIN_POUR = 0.55;
-export const MAX_FLOW = 1040; // ziaren/s: cały kubek w ok. 0,5 s
+export const MAX_FLOW = 3120; // ziaren/s: cały kubek w ok. 0,5 s
 /** O tyle radianów potrząsanie podbija powierzchnię przy krawędzi. */
 const SHAKE_LIFT = 0.35;
 const REFILL_AFTER = 0.7; // s po wyprostowaniu pustego
@@ -71,9 +72,6 @@ export class Cup {
   flow = 0;
   /** 0..1: jak mocno ręka potrząsa. */
   shake = 0;
-  /** Powierzchnia karmy goni rękę z opóźnieniem: nachylenie w poziomie (rad). */
-  readonly slosh = { x: 0, z: 0 };
-  private readonly sloshSpeed = { x: 0, z: 0 };
   private readonly usual = { x: 0, z: 0 }; // prędkość ręki bez szarpnięć
   private part = 0; // ułamek ziarna, który jeszcze nie wypadł
   private empty = 0;
@@ -124,10 +122,10 @@ export class Cup {
     // Sypie się tyle, ile nie ma prawa leżeć przy tym kącie; bez ruchu nadmiar się kończy i sypanie ustaje.
     const surface = this.tilt - REPOSE;
     const excess = this.count - holds(surface);
-    let flow = excess > 0 ? excess * (2.5 + 20 * smooth(1.2, 2.1, this.tilt)) + 24 : 0;
+    let flow = excess > 0 ? excess * (2.5 + 20 * smooth(1.2, 2.1, this.tilt)) + 72 : 0;
     // Potrząsanie przerzuca przez krawędź to, co jest blisko niej: mało przy małym przechyle, dużo przy dużym.
     if (this.shake > 0.05 && surface + SHAKE_LIFT * this.shake > spillAngle(this.count)) {
-      flow += this.shake * (40 + 520 * (this.tilt / TILT_MAX) ** 2);
+      flow += this.shake * (120 + 1560 * (this.tilt / TILT_MAX) ** 2);
     }
     this.flow = this.count > 0 && this.tilt >= MIN_POUR && !this.quiet ? Math.min(MAX_FLOW, flow) : 0;
     let out = 0;
@@ -155,11 +153,6 @@ export class Cup {
     const jolt = Math.hypot(hand.x - this.usual.x, hand.z - this.usual.z);
     const shake = Math.min(1, Math.max(0, (jolt - 0.2) / 0.8));
     this.shake += (shake - this.shake) * Math.min(1, dt * (shake > this.shake ? 14 : 4));
-    for (const axis of ['x', 'z'] as const) {
-      const wanted = Math.max(-0.35, Math.min(0.35, -hand[axis] * 0.12));
-      this.sloshSpeed[axis] += ((wanted - this.slosh[axis]) * 90 - this.sloshSpeed[axis] * 7) * dt;
-      this.slosh[axis] += this.sloshSpeed[axis] * dt;
-    }
   }
 
   /** Pusty kubek po wyprostowaniu sam się napełnia. */

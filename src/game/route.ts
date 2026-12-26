@@ -2,8 +2,8 @@
 // najdalszego punktu drogi, który widzi. Gdy celu nie da się dosięgnąć, droga kończy się jak najbliżej.
 import { OBSTACLES, type Circle, type Point } from './pond.ts';
 
-/** O tyle od przeszkody prowadzi droga (środek kaczki); trochę więcej niż pół jej szerokości. */
-const CLEARANCE = 0.27;
+/** O tyle od przeszkody prowadzi droga (środek kaczki); z zapasem na dziób i ogon w skręcie. */
+const CLEARANCE = 0.32;
 const CELL = 0.2;
 const MIN_X = -14;
 const MIN_Z = -11;

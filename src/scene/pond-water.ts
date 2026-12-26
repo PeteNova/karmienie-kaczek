@@ -12,12 +12,12 @@ import { createWaves, WAVE_AREA, type Rock } from './waves.ts';
 const DUCK_SLOTS = 5;
 const OVERLAP = 0.05; // m
 
-function dataTexture(size: number, pixel: (x: number, y: number) => [number, number]): THREE.DataTexture {
+function dataTexture(size: number, pixel: (x: number, y: number) => [r: number, g: number, b?: number]): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const [r, g] = pixel(x, y);
-      data.set([r, g, 0, 255], (y * size + x) * 4);
+      const [r, g, b = 0] = pixel(x, y);
+      data.set([r, g, b, 255], (y * size + x) * 4);
     }
   }
   const texture = new THREE.DataTexture(data, size, size);
@@ -38,6 +38,45 @@ function createSlopes(size = 256): THREE.DataTexture {
   const texture = dataTexture(size, (x, y) => [clamp(at(x + 2, y) - at(x - 2, y)), clamp(at(x, y + 2) - at(x, y - 2))]);
   noise.dispose();
   return texture;
+}
+
+/**
+ * Zmarszczki od wiatru: kilkadziesiąt ciągów fal o losowych długościach i kierunkach, głównie w poprzek
+ * widoku, z ostrzejszymi grzbietami niż dolinami. R, G to nachylenie w bok i w głąb, B jego kwadrat:
+ * gdy z odległością fale zleją się w mipmapie, z różnicy B i G² wiadomo, jak mocno rozmyć odbicie.
+ */
+function createRipples(size = 256, trains = 44): THREE.DataTexture {
+  const random = seeded(20261226);
+  const cosine = Float32Array.from({ length: size }, (_, i) => Math.cos((i / size) * Math.PI * 2));
+  const height = new Float32Array(size * size);
+  const aside = new Float32Array(size * size);
+  const inward = new Float32Array(size * size);
+  for (let i = 0; i < trains; i++) {
+    const cycles = 6 * 6 ** (i / (trains - 1));
+    const turn = (random() + random() - 1) * 0.8;
+    const kx = Math.round(cycles * Math.sin(turn));
+    const ky = Math.max(1, Math.round(cycles * Math.cos(turn)));
+    const phase = Math.floor(random() * size);
+    const steep = (6 / cycles) ** 0.4;
+    for (let y = 0, at = 0; y < size; y++) {
+      for (let x = 0; x < size; x++, at++) {
+        const n = kx * x + ky * y + phase;
+        const rise = -cosine[(n - size / 4) & (size - 1)]! * steep;
+        height[at]! += (cosine[n & (size - 1)]! * steep) / cycles;
+        aside[at]! += (rise * kx) / cycles;
+        inward[at]! += (rise * ky) / cycles;
+      }
+    }
+  }
+  const spread = (values: Float32Array) => Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length);
+  const tall = spread(height);
+  const range = 3 * spread(inward);
+  return dataTexture(size, (x, y) => {
+    const at = y * size + x;
+    const sharp = (1 + 0.35 * Math.max(-1.5, Math.min(2, height[at]! / tall))) / range;
+    const [side, depth] = [aside, inward].map((v) => Math.max(-1, Math.min(1, v[at]! * sharp))) as [number, number];
+    return [Math.round(127.5 + 127.5 * side), Math.round(127.5 + 127.5 * depth), Math.round(255 * depth * depth)];
+  });
 }
 
 /** Siatka jasnych linii (refleksy na dnie): granice komórek rozrzuconych punktów. */
@@ -64,14 +103,20 @@ function createCaustics(size = 256, cells = 7): THREE.DataTexture {
 }
 
 /** Zakres panoramy: tangensy kierunku w bok (x / -z) i w górę (y / -z) odbitego promienia. */
-const PANORAMA = { u: 1.7, v: 1.7 };
+// Powyżej najwyższej korony jest już tylko niebo (alfa 1 na brzegu tekstury).
+const PANORAMA = { u: 1.7, v: 0.85 };
 
 /**
  * Jesienne drzewa drugiego brzegu, narysowane raz do tekstury. W alfie jest to, ile przez nie widać
  * nieba: samo niebo z chmurami liczy woda co klatkę, bo chmury płyną.
  */
 function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture, tree: THREE.Texture): THREE.Texture {
-  const target = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.HalfFloatType });
+  // RGBA8 bez bufora głębokości; zapis w sRGB, bo w liniowym ciemne korony mają za mało stopni.
+  // Mipmapy powstają tylko raz, po złożeniu warstw.
+  const target = new THREE.WebGLRenderTarget(4096, 1024, {
+    depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+    colorSpace: THREE.SRGBColorSpace, anisotropy: 2,
+  });
   const material = new THREE.ShaderMaterial({
     uniforms: { uNoise: { value: clouds } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -81,7 +126,7 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture, tr
       float n(vec2 p) { return textureLod(uNoise, p, 0.0).r; }
       void main() {
         float u = (vUv.x * 2.0 - 1.0) * ${PANORAMA.u.toFixed(1)};
-        float v = vUv.y * ${PANORAMA.v.toFixed(1)};
+        float v = vUv.y * ${PANORAMA.v.toFixed(2)};
         vec3 color = vec3(0.0);
         float open = 1.0;
         // Niskie zarośla drugiego brzegu; środek otwarty na niebo. Drzewa dokłada createTrees().
@@ -102,7 +147,7 @@ function createPanorama(renderer: THREE.WebGLRenderer, clouds: THREE.Texture, tr
         float gaps = smoothstep(0.5, 0.62, n(vec2(u * 5.5, v * 4.2) + 0.83) * 0.65 + n(vec2(u * 15.0, v * 12.0) + 0.29) * 0.35);
         float holes = gaps * smoothstep(0.1, 0.3, v);
         // Przygaszone i prześwitujące, żeby nie odcinały się od przerzedzonych drzew przed nimi.
-        foliage = mix(foliage, vec3(0.7, 0.24, 0.02), 0.35);
+        foliage = mix(foliage, vec3(0.38, 0.35, 0.32), 0.16 + 0.18 * tone);
         float cover = 0.75 * crown * smoothstep(0.24, 0.4, leaf + crown * 0.25) * (1.0 - 0.92 * holes);
         color = mix(color, foliage, cover);
         open *= 1.0 - cover;
@@ -142,8 +187,8 @@ export interface PondWater {
   /** Obraz tego, co kaczki mają pod wodą; wołać co klatkę, przed rysowaniem. */
   renderSunken(camera: THREE.PerspectiveCamera): void;
   /** Położenie kaczek, pod którymi ciemnieje dno. */
-  setDucks(ducks: readonly { position: Point; heading: number; speed: number }[]): void;
-  ripple(p: Point, strength: number): void;
+  setDucks(ducks: readonly { position: Point; heading: number; speed: number; lift?: number }[]): void;
+  ripple(p: Point, strength: number, radius?: number): void;
   update(time: number): void;
   /** Stan tafli dla rzeczy pływających: tekstura fal i siła wiatru 0..1. */
   surface(): { waves: THREE.Texture; wind: number };
@@ -152,6 +197,7 @@ export interface PondWater {
 export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scene, still: Still, tree: THREE.Texture, rocks: readonly Rock[] = [], twigs: readonly Rock[] = []): PondWater {
   const waves = createWaves(renderer, [...rocks, ...twigs]);
   const ducks = Array.from({ length: DUCK_SLOTS }, () => new THREE.Vector4(999, 999, 0, 1));
+  const lifts = new Array<number>(DUCK_SLOTS).fill(0);
   const reflection = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const live = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const sunken = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
@@ -184,9 +230,11 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     uClouds: { value: clouds },
     uWind: { value: 1 },
     uSlopes: { value: createSlopes() },
+    uRipples: { value: createRipples() },
     uCaustics: { value: createCaustics() },
     uWaves: { value: waves.texture() },
     uDucks: { value: ducks },
+    uLift: { value: lifts },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -201,10 +249,11 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     fragmentShader: /* glsl */ `
       uniform float uTime, uWind, uReach;
       uniform sampler2D uClouds;
-      uniform sampler2D uColor, uMirror, uLive, uSunken, uPanorama, uSlopes, uCaustics, uWaves;
+      uniform sampler2D uColor, uMirror, uLive, uSunken, uPanorama, uSlopes, uRipples, uCaustics, uWaves;
       uniform highp sampler2D uDepth;
       uniform vec2 uSize;
       uniform mat4 uInverse, uViewProjection, uMirrorMatrix;
+      uniform float uLift[DUCK_SLOTS]; // na ile kadłub wyszedł z wody
       uniform vec4 uDucks[DUCK_SLOTS]; // xz oraz kierunek dziobem
       varying vec3 vWorld;
       ${SUN_GLSL}
@@ -218,51 +267,47 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
 
       /** Niebo w kierunku panoramy (u w bok, v w górę); chmury płyną z wiatrem i powoli zmieniają kształt. */
       vec3 skyAt(float u, float v) {
-        vec3 sky = mix(vec3(0.5, 0.63, 0.82), vec3(0.13, 0.24, 0.45), smoothstep(0.0, 0.9, v));
+        vec3 sky = mix(vec3(0.46, 0.61, 0.83), vec3(0.13, 0.24, 0.45), smoothstep(0.0, 0.9, v));
         float cloud = smoothstep(0.46, 0.66,
           texture2D(uClouds, vec2(u * 0.5 + uTime * 0.008, v * 1.9) + 0.21).r * 0.65
           + texture2D(uClouds, vec2(u * 1.6 + uTime * 0.019, v * 5.0 - uTime * 0.006)).r * 0.35);
         return mix(sky, vec3(0.82, 0.76, 0.68), cloud * 0.85);
       }
 
+      /** Warstwa zmarszczek: xy nachylenie, z rozrzut nachyleń, których z tej odległości już nie widać. */
+      vec3 ripples(vec2 p, vec2 heading, float tile, float drift) {
+        mat2 turn = mat2(heading.x, -heading.y, heading.y, heading.x);
+        vec3 s = texture2D(uRipples, (turn * p - vec2(0.0, uTime * drift)) / tile).rgb;
+        vec2 g = s.rg * 2.0 - 1.0;
+        return vec3(g * turn, max(s.b - g.y * g.y, 0.0));
+      }
+
       void main() {
         vec2 p = vWorld.xz;
-        // Drobne, łagodne fale płynące w różne strony.
-        vec2 slope = (texture2D(uSlopes, p * 0.23 + uTime * vec2(0.012, 0.007)).rg - 0.502) * 0.05
-                   + (texture2D(uSlopes, mat2(0.6, 0.8, -0.8, 0.6) * p * 0.61 - uTime * vec2(0.021, 0.016)).rg - 0.502) * 0.035;
+        // Drobne, łagodne fale; wyraźniejsze zmarszczki dochodzą niżej.
+        vec2 slope = (texture2D(uSlopes, mat2(0.8, 0.6, -0.6, 0.8) * p * 0.34 + uTime * vec2(0.015, 0.01)).rg - 0.502) * 0.06;
         // W głębi drobne fale zlewają się w gładką taflę: bez tego odbicia drzew rwą się w ziarno.
-        float reach = smoothstep(3.5, 9.0, length(cameraPosition - vWorld));
+        float away = length(cameraPosition - vWorld);
+        float reach = smoothstep(3.5, 9.0, away);
         // Przy brzegu tafla prawie gładka (porusza ją to, co pływa i spada), w głębi lekko pomarszczona.
         // W głębi wiatr ma węższy zakres: bez mocnego wzburzenia i bez zupełnego lustra.
-        float blow = mix(mix(0.05, 1.0, uWind), mix(0.52, 0.68, uWind), smoothstep(4.0, 7.0, length(cameraPosition - vWorld)));
-        slope *= mix(0.55, 0.3, reach) * blow;
-        // Wyraźne zmarszczki w poprzek widoku, jak na scene_2.jpeg: kilka ciągów fal o wygiętych grzbietach,
-        // w nierównych płatach. Najkrótsze gasną w głębi, zanim zrobią się ziarnem.
-        // Wygięcie grzbietów z gładkich sinusów: szum z tekstury łamał je w drobne oczka.
-        vec2 warp = vec2(sin(p.x * 2.3 + sin(p.y * 1.1) * 1.7) + 0.6 * sin(p.x * 4.1 - p.y * 0.7),
-                         sin(p.x * 1.7 - sin(p.y * 1.9) * 1.4 + 2.0) + 0.6 * sin(p.x * 3.3 + p.y * 1.3));
-        float patchy = sin(p.x * 0.9 + p.y * 0.6 + uTime * 0.21) * sin(p.x * 0.5 - p.y * 1.2 - uTime * 0.17);
-        float gust = (0.85 + 0.45 * patchy) * mix(0.13, 0.42, smoothstep(3.8, 6.0, length(cameraPosition - vWorld)))
-          * mix(1.0, 0.6, smoothstep(6.0, 13.0, length(cameraPosition - vWorld)))
-          * blow;
-        float away = length(cameraPosition - vWorld);
-        // Pięć ciągów o różnych długościach i kierunkach; ostrzejsze grzbiety niż w sinusoidzie.
-        const vec2 W1 = vec2(0.07, 0.998), W2 = vec2(-0.26, 0.966), W3 = vec2(0.45, 0.893), W4 = vec2(-0.62, 0.785), W5 = vec2(0.86, 0.51);
-        float a1 = dot(p, W1) * 18.0 - uTime * 3.0 + warp.x * 2.1;
-        float a2 = dot(p, W2) * 11.0 - uTime * 2.3 + warp.y * 1.9;
-        float a3 = dot(p, W3) * 29.0 - uTime * 4.0 + (warp.x - warp.y) * 2.3;
-        float a4 = dot(p, W4) * 22.0 - uTime * 3.5 + warp.y * 2.6;
-        float a5 = dot(p, W5) * 36.0 - uTime * 4.4 + warp.x * 2.8;
-        // Im dalej, tym gęściej i łagodniej: długie grzbiety gasną, a wchodzą drobne.
-        float near1 = 1.0 - smoothstep(5.5, 10.0, away), near2 = 1.0 - smoothstep(7.0, 15.0, away);
-        float distant = smoothstep(5.0, 9.0, away) * (1.0 - smoothstep(12.0, 19.0, away));
-        slope += gust * W1 * cos(dot(p, W1) * 36.0 - uTime * 4.4 + warp.x * 3.1) * 0.018 * distant;
-        slope += gust * W3 * cos(dot(p, W3) * 45.0 - uTime * 4.9 + warp.y * 3.6) * 0.011 * distant;
-        slope += gust * W1 * (cos(a1) + 0.3 * cos(2.0 * a1)) * 0.022 * near1;
-        slope += gust * W2 * (cos(a2) + 0.3 * cos(2.0 * a2)) * 0.022 * (1.0 - smoothstep(5.0, 9.0, away));
-        slope += gust * W3 * cos(a3) * 0.015 * near2 * (0.6 + 0.4 * warp.y);
-        slope += gust * W4 * cos(a4) * 0.012 * near1 * (0.6 - 0.4 * warp.x);
-        slope += gust * W5 * cos(a5) * 0.008 * near2;
+        float back = smoothstep(3.8, 6.5, away);
+        float blow = mix(mix(0.05, 1.0, uWind), mix(0.18, 0.78, uWind), back);
+        // Płaty wiatru, wydłużone w poprzek widoku, suną po stawie wolniej niż same grzbiety.
+        // Między nimi tafla jest przez chwilę lustrem, w którym widać gałęzie i liście.
+        float patchy = texture2D(uClouds, p * vec2(0.04, 0.11) - uTime * vec2(0.008, 0.005)).r;
+        float breezeMask = smoothstep(0.38, 0.62, patchy);
+        blow *= mix(1.0, 0.16 + 1.14 * breezeMask, back);
+        slope *= mix(0.55, 0.15, reach) * blow;
+        vec2 micro = slope;
+        // Zmarszczki w poprzek widoku, jak na scene_2.jpeg: dwie warstwy tej samej tekstury w różnej skali,
+        // każda płynie w swoją stronę i swoim tempem, więc wzór się nie powtarza.
+        vec3 broad = ripples(p, vec2(0.995, 0.1), 8.7, 0.26);
+        vec3 brief = ripples(p, vec2(0.985, -0.174), 4.1, 0.18);
+        float gust = mix(0.010, 0.040, back) * blow;
+        slope += gust * (broad.xy * 0.6 + brief.xy * 0.7);
+        // Fale zbyt drobne, żeby je było widać, rozmywają odbicie w pionie.
+        float haze = gust * sqrt(broad.z * 0.36 + brief.z * 0.49);
         float swell = slope.y;
         // Fale z symulacji: kręgi i ślady tego, co porusza wodę.
         vec2 grid = (p - vec2(${WAVE_AREA.x.toFixed(1)}, ${WAVE_AREA.z.toFixed(1)})) / vec2(${WAVE_AREA.width.toFixed(1)}, ${WAVE_AREA.depth.toFixed(1)});
@@ -295,7 +340,9 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         float a = texture2D(uCaustics, q * 0.62 + uTime * vec2(0.021, 0.013)).r;
         float b = texture2D(uCaustics, q * 0.79 - uTime * vec2(0.017, 0.024) + 0.37).r;
         float light = min(a, b) * 6.0 + (a + b) * 0.25;
-        color *= 1.0 + light * smoothstep(0.015, 0.09, deep) * (1.0 - smoothstep(0.25, 0.6, deep)) * sunlit(hit + vec3(0.0, 0.02, 0.0));
+        // Cień sprawdzamy tylko tam, gdzie siatkę widać: na głębszej wodzie i tak gaśnie.
+        float shallow = smoothstep(0.015, 0.09, deep) * (1.0 - smoothstep(0.25, 0.6, deep));
+        if (shallow > 0.0) color *= 1.0 + light * shallow * sunlit(hit + vec3(0.0, 0.02, 0.0));
 
         // Cienie kaczek padają na dno w stronę od słońca.
         for (int i = 0; i < DUCK_SLOTS; i++) {
@@ -317,10 +364,14 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
 
         // Odbicie: drzewa i niebo, a przed nimi brzeg z lustrzanej kamery.
         vec3 ray = reflect(-view, normal);
+        float sunDot = max(dot(ray, uSun), 0.0);
         ray.y = abs(ray.y);
         vec2 far = vec2(ray.x, ray.y) / max(-ray.z, 0.25);
-        // Fale w pionie rozciągają odbicia w pasma.
-        far += vec2(slope.x * 1.6 + slope.y * 0.8, slope.y * 2.4);
+        // Grzbiety w poprzek widoku ściskają i rozciągają odbicie w pionie, a w bok przesuwają je pasmami:
+        // pień rozpada się na poziome odcinki, a między nimi prześwituje niebo.
+        vec2 ridge = slope - micro;
+        far += mix(vec2(slope.x * 1.2, slope.y * 2.2),
+                   vec2(ridge.x * 0.7, ridge.y * 1.5), back);
         // Z niskiej kamery drzewa sięgają w wodzie dalej ku patrzącemu.
         far.y *= uReach;
         // Drzewo się kołysze: pień i drugi brzeg przy dole stoją, korona buja się cała, a kępy w niej
@@ -330,7 +381,12 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         vec2 sway = breeze * crownMask * (
           vec2(0.009 * sin(uTime * 0.9 + far.y * 2.5 + far.x * 1.3), 0.0)
           + vec2(0.007 * sin(uTime * 2.1 + clump), 0.005 * sin(uTime * 2.7 + clump * 1.7)));
-        vec4 trees = texture2D(uPanorama, vec2((far.x + sway.x) / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, (far.y + sway.y) / ${PANORAMA.v.toFixed(1)}));
+        vec2 treeUV = vec2((far.x + sway.x) / ${PANORAMA.u.toFixed(1)} * 0.5 + 0.5, (far.y + sway.y) / ${PANORAMA.v.toFixed(2)});
+        // Ostrość liczona z gładkiej tafli, bez skoków między grzbietami. Wzburzona woda rozmywa tylko w pionie.
+        vec2 plain = vec2(-view.x, view.y * uReach) / max(view.z, 0.25) * vec2(0.5 / ${PANORAMA.u.toFixed(1)}, 1.0 / ${PANORAMA.v.toFixed(2)});
+        vec2 across = dFdx(plain), upward = dFdy(plain);
+        upward.y = abs(upward.y) + 2.5 * haze + 0.5 * gust + 0.05 * length(wake);
+        vec4 trees = textureGrad(uPanorama, treeUV, across * 0.7, upward * 0.7);
         vec3 mirrored = trees.rgb + skyAt(far.x, far.y) * trees.a;
         vec3 skyOnly = mirrored;
         vec4 at = uMirrorMatrix * vec4(vWorld, 1.0);
@@ -341,26 +397,30 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         vec4 calm = uMirrorMatrix * vec4(vWorld, 1.0);
         // Przesunięcie odbicia przez falę rośnie z odległością przedmiotu od tafli: przy samym kadłubie
         // jest zerowe, inaczej między kaczką a jej odbiciem prześwituje niebo.
-        float hugging = 0.0;
+        float hugging = 0.0, resting = 1.0;
         for (int i = 0; i < DUCK_SLOTS; i++) {
           vec2 rel = vWorld.xz - uDucks[i].xy;
           if (dot(rel, rel) > 1.0) continue;
           float along = dot(rel, uDucks[i].zw), side = dot(rel, vec2(-uDucks[i].w, uDucks[i].z));
           hugging = max(hugging, 1.0 - smoothstep(1.6, 3.2, along * along / 0.25 + side * side / 0.08));
+          // Miękki cień przy samym kadłubie: kaczka siedzi w wodzie, a nie wisi nad nią.
+          float small = 1.0 - 0.6 * uLift[i];
+          resting *= 1.0 - 0.42 * exp(-pow((along * along / 0.3 + side * side / 0.1) / (small * small), 2.0));
         }
         calm.xy += slope * calm.w * vec2(0.12, 0.25) * (1.0 - hugging);
         vec4 duck = texture2DProj(uLive, calm);
         mirrored = mix(mirrored, duck.rgb / max(duck.a, 0.001), duck.a);
         // Fresnel wzmocniony: w głębi kadru rządzi odbicie, blisko kamery widać dno.
-        float grazing = 1.0 - clamp(view.y, 0.0, 1.0);
+        // Liczy się kąt do grzbietu fali, nie do płaskiej tafli: stoki ku nam odsłaniają dno, a odwrócone lśnią.
+        float facing = view.y + clamp(dot(view, normal) - view.y, -0.07, 0.07) * mix(1.0, 1.7, back);
+        float grazing = 1.0 - clamp(facing, 0.0, 1.0);
         float fresnel = clamp(0.015 + 1.75 * pow(grazing, 3.4), 0.0, 0.85);
-        // W ciepłym, ciemnym odbiciu koron mniej razi tafla niż w jasnym niebie, więc dno przebija wyraźniej.
+        // Blisko kamery (w głębi decyduje sam kąt): w ciepłym, ciemnym odbiciu koron mniej razi tafla niż w jasnym niebie, więc dno przebija wyraźniej.
         float warm = clamp((mirrored.r - mirrored.b) / (mirrored.r + mirrored.b + 0.001) * 1.6, 0.0, 1.0);
-        fresnel *= 1.0 - 0.42 * warm * uWind;
-        // Ciemne korony prawie nie przesłaniają dna: kamienie widać w nich także w głębi, jak na scene_2.jpeg.
+        fresnel *= 1.0 - mix(0.42, 0.0, back) * warm * uWind;
+        // Ciemne korony prawie nie przesłaniają dna, jak na scene_2.jpeg.
         float dim = warm * (1.0 - smoothstep(0.15, 0.6, dot(mirrored, vec3(0.3, 0.6, 0.1))));
-        fresnel *= 1.0 - 0.4 * dim * uWind;
-        color *= 1.0 + 0.9 * uWind * dim * smoothstep(3.0, 6.0, away);
+        fresnel *= 1.0 - mix(0.4, 0.0, back) * dim * uWind;
         // Przy samym brzegu tafla zanika.
         float edge = smoothstep(0.0, 0.035, deep);
         // Przedmiot odbija się mocniej niż niebo, ale tylko tam, gdzie naprawdę je zasłania: mieszanie już zmieszanych
@@ -369,17 +429,11 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
         vec3 composed = mix(color, skyOnly, fresnel * filmed);
         composed = mix(composed, mix(color, shore.rgb / max(shore.a, 0.001), max(fresnel, 0.75) * filmed), shore.a);
         color = mix(composed, mix(color, duck.rgb / max(duck.a, 0.001), max(fresnel, 0.6) * filmed), duck.a);
-        // Miękki cień przy samym kadłubie: kaczka siedzi w wodzie, a nie wisi nad nią.
-        for (int i = 0; i < DUCK_SLOTS; i++) {
-          vec2 rel = vWorld.xz - uDucks[i].xy;
-          if (dot(rel, rel) > 0.8) continue;
-          float along = dot(rel, uDucks[i].zw), side = dot(rel, vec2(-uDucks[i].w, uDucks[i].z));
-          color *= 1.0 - 0.42 * exp(-pow(along * along / 0.3 + side * side / 0.1, 2.0));
-        }
+        color *= resting;
         // Grzbiety łapią światło nieba, więc kręgi widać także w ciemnym odbiciu.
         color *= 1.0 + clamp(swell * 4.5 + wake.y * 1.6 + wake.x * 0.6, -0.24, 0.32) * edge;
         // Iskry słońca i cienka jasna obwódka wody przy kamieniach i brzegu.
-        color += vec3(1.0, 0.86, 0.62) * pow(max(dot(reflect(-view, normal), uSun), 0.0), 600.0) * 2.0;
+        color += vec3(1.0, 0.86, 0.62) * pow(sunDot, 600.0) * 2.0;
         color += dot(mirrored, vec3(0.3, 0.6, 0.1)) * (1.0 - smoothstep(0.0, 0.022, deep)) * smoothstep(0.0, 0.003, deep) * mix(0.3, 0.09, smoothstep(3.5, 6.0, away));
 
         gl_FragColor = vec4(color, 1.0);
@@ -405,7 +459,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       if (!shore) return;
 
       reflection.setSize(Math.round(uniforms.uSize.value.x / 2), Math.round(uniforms.uSize.value.y / 2));
-      sunken.setSize(Math.round(uniforms.uSize.value.x / 2), Math.round(uniforms.uSize.value.y / 2));
+      sunken.setSize(uniforms.uSize.value.x, uniforms.uSize.value.y);
       live.setSize(Math.round(uniforms.uSize.value.x / 3), Math.round(uniforms.uSize.value.y / 3));
       camera.getWorldDirection(forward);
       mirror.position.set(camera.position.x, -camera.position.y, camera.position.z);
@@ -440,6 +494,7 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       waves.setDucks(flock);
       ducks.forEach((slot, i) => {
         const d = flock[i];
+        lifts[i] = d?.lift ?? 0;
         if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
         else slot.set(999, 999, 0, 1);
       });
@@ -471,8 +526,8 @@ export function createPondWater(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       mirror.projectionMatrix.copy(shore);
     },
     surface: () => ({ waves: waves.texture(), wind: uniforms.uWind.value }),
-    ripple(p, strength) {
-      waves.drop(p.x, p.z, strength);
+    ripple(p, strength, radius) {
+      waves.drop(p.x, p.z, strength, radius);
     },
     update(time) {
       uniforms.uTime.value = time;

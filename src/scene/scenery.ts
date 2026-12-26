@@ -1,3 +1,4 @@
+import { WaterMask } from './water-mask.ts';
 // Kamienie, głazy, gałęzie i trawa jako instancje; układ z art/blender/build_props.py.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -7,7 +8,8 @@ import { LEFT_ROCK, raised, ROCK_SHADOW_GLSL } from './bank.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
 import { deepen, sunk } from './terrain.ts';
-import { LIVE_LAYER } from './still.ts';
+import { BED_SHADOW, SHADOW_TONE, type Bed } from './bed.ts';
+import { LIVE_LAYER, SUNKEN_LAYER } from './still.ts';
 import type { Rock } from './waves.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { WET_GLSL, waterUniforms } from './wet.ts';
@@ -334,7 +336,9 @@ export interface Scenery {
   root: THREE.Group;
   /** Przekroje kamieni i pni na poziomie wody: odbijają się od nich fale. */
   rocks: Rock[];
-  /** To, czego kaczki i karma unikają: kamienie i kępy trawy oraz (tylko karma) gałęzie. */
+  mask: WaterMask;
+  addShadows(bed: Bed): void;
+  /** Przeszkody dla kaczek. */
   solid: Rock[];
   twigs: Rock[];
   /** Drobne punkty, w których gałęzie przecinają taflę: tam rozbijają się fale. */
@@ -367,6 +371,7 @@ export async function loadScenery(): Promise<Scenery> {
   const rotation = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const matrix = new THREE.Matrix4();
+  const mask = new WaterMask();
   const rocks: Rock[] = [];
   const tufts: Rock[] = [];
   const banks = new Map<string, Rock>();
@@ -383,6 +388,8 @@ export async function loadScenery(): Promise<Scenery> {
     const rows: number[] = [];
     for (let i = 0; i < placed.length; i += STRIDE) {
       const row = placed.slice(i, i + STRIDE);
+      // Liście z dawnego brzegu w głębi znikają razem z nim.
+      if (source.name.startsWith('leaf') && row[2]! < FAR_SHORE) continue;
       // Na podniesionym dnie trawa i kamyki stoją na jego wierzchu; żaden kamyk nie wystaje nad wodę.
       const shallow = raised(row[0]!, row[2]!);
       if (source.name.startsWith('tuft')) row[1] = Math.max(row[1]!, shallow - 0.025);
@@ -418,7 +425,7 @@ export async function loadScenery(): Promise<Scenery> {
     if (rows.length) add(source, material, rows, material === materials.grass);
     if (floats.length) {
       const moving = materials.drift(material);
-      add(source, moving, floats, true);
+      add(source, moving, floats, true, true);
     }
     if (/^(boulder|grey|stump)/.test(source.name)) {
       // Kaczki omijają prawdziwy obrys na wodzie: kółko z rozmiaru modelu gubiło nieregularne i pochylone głazy.
@@ -460,7 +467,7 @@ export async function loadScenery(): Promise<Scenery> {
       }
     }
   });
-  function add(source: THREE.Mesh, material: THREE.ShaderMaterial, rows: number[], moves: boolean): void {
+  function add(source: THREE.Mesh, material: THREE.ShaderMaterial, rows: number[], moves: boolean, floating = false): void {
     const count = rows.length / STRIDE;
     const mesh = new THREE.InstancedMesh(source.geometry, material, count);
     const colors = new Float32Array(count * 3);
@@ -470,10 +477,14 @@ export async function loadScenery(): Promise<Scenery> {
       rotation.fromArray(r, 3);
       scale.fromArray(r, 7);
       mesh.setMatrixAt(i, matrix.compose(position, rotation, scale));
+      if (/^(boulder|grey|stump|branch|log|tuft)/.test(source.name)) {
+        mask.add(source.geometry, matrix, source.name.startsWith('tuft'), /^(branch|log|stump)/.test(source.name));
+      }
       colors.set(r.slice(10), i * 3);
     }
     mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
     mesh.name = source.name;
+    mesh.userData.drifting = floating;
     mesh.frustumCulled = false;
     // Trawa się kołysze, reszta stoi.
     if (moves) mesh.layers.set(LIVE_LAYER);
@@ -481,5 +492,40 @@ export async function loadScenery(): Promise<Scenery> {
   }
   // Symulacja bierze pod uwagę tylko największe.
   rocks.sort((a, b) => b.r - a.r);
-  return { root, rocks, solid: [...rocks, ...tufts, ...banks.values()], twigs: [...twigs.values()], waterline: [...waterline.values()], update: (time) => { materials.time.value = time; } };
+  function addShadows(bed: Bed) {
+    for (const mesh of [...root.children]) {
+      if (!(mesh instanceof THREE.InstancedMesh) || !mesh.userData.drifting) continue;
+      const leaf = mesh.name.startsWith('leaf');
+      const shadow = new THREE.InstancedMesh(mesh.geometry, new THREE.ShaderMaterial({
+        uniforms: { ...mesh.material.uniforms, uBed: { value: bed.depth } },
+        side: THREE.DoubleSide, transparent: true, depthWrite: true,
+        vertexShader: `
+          uniform float uTime;
+          varying vec2 vUv2;
+          ${BED_SHADOW}
+          void main() {
+            vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+            ${mesh.userData.physics ? '' : DRIFTING}
+            vUv2 = uv;
+            gl_Position = projectionMatrix * viewMatrix * vec4(projectShadow(world.xyz), 1.0);
+          }`,
+        fragmentShader: `
+          uniform sampler2D uMap;
+          varying vec2 vUv2;
+          ${SHADOW_TONE}
+          void main() {
+            float alpha = ${leaf ? 'texture2D(uMap, vUv2, min(2.4, vGap * 2.8)).a' : '1.0'};
+            if (alpha < 0.06) discard;
+            gl_FragColor = bedShadow(alpha);
+          }`,
+      }), mesh.count);
+      shadow.instanceMatrix = mesh.instanceMatrix;
+      shadow.frustumCulled = false;
+      shadow.layers.set(SUNKEN_LAYER);
+      shadow.userData.noMirror = true;
+      shadow.renderOrder = -1;
+      root.add(shadow);
+    }
+  }
+  return { root, mask, addShadows, rocks, solid: [...rocks, ...tufts, ...banks.values()], twigs: [...twigs.values()], waterline: [...waterline.values()], update: (time) => { materials.time.value = time; } };
 }

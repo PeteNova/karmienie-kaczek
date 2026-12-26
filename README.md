@@ -6,6 +6,11 @@ postęp: [ROADMAP.md](ROADMAP.md), assety i licencje: [ASSETS.md](ASSETS.md).
 ## Uruchomienie
 
 Na Windows: dwuklik w `Uruchom gre.cmd`, potem numer wersji z listy (sam Enter: najnowsza). Lista bierze się ze znaczników gita (`v2.2`), a „robocza” to bieżący stan folderu. Każda wersja ma własny adres, więc kilka może działać naraz.
+Po wybraniu wersji w tym samym oknie konsoli można wpisywać polecenia, również podczas wczytywania.
+Na przykład `kaczki 3`, `glosnosc 45`, `grafika auto30`, `natura tak`, `pokaz nie` i `ekran nie`.
+Polecenie `pomoc` pokazuje zakresy wartości, a `koniec` wyłącza serwer. Gra stosuje zmiany po wczytaniu
+i zapisuje je w przeglądarce. Przy uruchomieniu z samego linku nadal można przytrzymać prawy górny róg.
+
 Do pracy nad kodem:
 
 ```
@@ -67,15 +72,40 @@ kładą dziób płasko na wodzie, po ten tuż przed piersią cofają szyję i si
 otwierając. Modele nie mają szczęki, więc dolną połówkę dzioba wycina `src/scene/bill.ts` (linia
 dzioba każdej płci jest w `src/config/models.ts`). Karma nie spada na kamienie, trawę ani gałęzie. Kaczki też przez nie nie przepływają:
 trzymają z dala dziób, tułów i ogon (`src/game/pond.ts`), a dalej płyną dookoła (`src/game/route.ts`).
-Stałe kubka są w `src/game/cup.ts`. Puszczony kubek stoi tym bardziej przechylony, im mniej w nim karmy.
+Stałe kubka są w `src/game/cup.ts` (pełny mieści 1440 płatków). W środku leży tyle płatków, ile naprawdę zostało, i wypadają te, które leżą przy wylewie: tak samo obrócone, duże i ubarwione (`src/game/pile.ts`). Karma jest sypka, nie płynna: stok trzyma się kubka, osuwa się dopiero, gdy jest za stromy, a po wyprostowaniu zostaje skos. Im mniej karmy, tym bardziej kubek pokazuje wnętrze. Puszczony kubek stoi tym bardziej przechylony, im mniej w nim karmy.
+
+W spokoju spada pojedynczy liść co 4–9 s, przeważnie na pierwszym planie. Gęsto sypią się tylko w podmuchach wiatru: co 35–70 s przez 7–11 s (`src/game/leaf-fall.ts`).
+Wiatr niesie je szybko i ukosem, koziołkujące (`wind` w `src/game/leaf-path.ts`); gdy słabnie, ostatnie opadają już spokojnie.
+Opadają pięcioma torami: wahadło, długi ślizg, spirala, koziołkowanie i wirowanie, a około połowa jest wyraźnie wygięta (`src/game/leaf-path.ts`).
+Padają w kadrze na całej wodzie, także za bliższym głazem. Po kilkunastu sekundach namakają, powoli opadają i leżą na dnie, aż po pół minuty bledną
+(`sink` w `src/scene/floating.ts`; wysokość dna: `src/scene/bed.ts`).
+Najjaśniejsze wzory z atlasu (pola 0, 3, 6 i 7) są pominięte, bo w słońcu wyglądały nienaturalnie.
 
 Płatki, które spadną na kaczkę, leżą na grzbiecie i z czasem się zsuwają (`src/game/perch.ts`).
-Gdy uzbiera się ich więcej, kaczka delikatnie się otrzepuje, a samica obsypana dużą ilością karmy strzepuje ją skrzydłami.
+Gdy uzbiera się ich więcej, kaczka najpierw próbuje się lekko otrząsnąć, a gdy płatki nie spadną (albo przy dużym zasypaniu), samica wstaje lekko do pionu i strzepuje je skrzydłami. Od czasu do czasu jedna z kaczek podpływa bez zwłoki i jednym szybkim, dokładnym dziobnięciem zdejmuje płatek z cudzego grzbietu (z góry albo płasko, przekręcając lekko głowę na bok). Gdy tamta kaczka akurat odpłynie, dziób chybia, a chętna przyspiesza za uciekającym płatkiem albo się cofa.
+Pływającą karmę rozsuwa kadłub: płatki nie wchodzą w kaczkę, tylko ją opływają (`part` w `src/game/food.ts`).
+
+## Zachowanie kaczek
+
+Ciała są twarde: dwie kaczki nigdy na siebie nie wchodzą (`src/game/bump.ts`), a przed otwarciem skrzydeł kaczka czeka na wolne miejsce obok (`WING_ROOM`).
+Każda ma swój charakter (`src/game/character.ts`): przerwy, tempo, zakres prędkości, siłę machania i ulubione ruchy. Prędkość pływania losuje co kilkanaście sekund
+ze swojego zakresu, a czasem przyspiesza i wtedy głowa ledwo widocznie porusza się w przód i w tył w rytm nóg (`BOB` w `src/scene/duck.ts`).
+Takich samych ruchów dwie kaczki nie zaczynają naraz (`Turns`).
 
 ## Skrzydła (warsztat)
 
 Wszystkie trzy samice to ruchomy model z projektu `Duck Rig` (`duck_rigged.glb`, `DUCKS.rigged`). Każda z nich
 sama rozkłada skrzydła, macha nimi i dziobie plecy, unosi lekko jedno skrzydło i czyści pod nim pióra (raz z lewej, raz z prawej, często po kolei z obu stron), a machaniem strząsa też karmę. Pierwszy raz robi to 3–6 s po wejściu do gry.
+Czasem prostuje tylko jedno skrzydło, przytrzymuje je krótko (za każdym razem inaczej, `SPREAD_HOLD`) i przechyla się lekko w drugą stronę.
+Potem macha średnio co ok. pół minuty, a pod skrzydłem czyści rzadko (`src/game/idle.ts`).
+Każde podrywanie się jest inne (`src/game/rise.ts`): losuje się od 2 do 6 uderzeń skrzydeł, tempo i drobna różnica wysokości.
+Każde uderzenie jest szybsze i szersze od poprzedniego. Przed czwartym kaczka przyciska się do wody i gwałtownie wybija.
+Unoszą dopiero uderzenia szybsze niż 700 stopni na sekundę (`THRESHOLD` w `Duck Rig/tools/wstawanie.py`): po dwóch lub trzech kaczka zostaje na wodzie, po sześciu wznosi się najwyżej.
+Ciało idzie w górę dokładnie w chwili, gdy skrzydła odpychają się od powietrza. Przy kilku mocnych uderzeniach staje prawie w pionie, z szyją w jednej linii z grzbietem i dziobem poziomo.
+Pierś się wtedy zapada i schodzi z szyi jednym łagodnym łukiem (`SINK` w `Duck Rig/tools/napiecie.py`).
+Woda odpowiada na ruch: podmuch skrzydeł ją marszczy, ich końce robią kręgi i rozbryzg, wynurzony kadłub zostawia zapadającą się wodę, a siadanie wypycha falę (`src/scene/wing-wash.ts`, krople: `src/game/spray.ts`).
+Opada tym dłużej, im wyżej się wzniosła (`SITS`), czasem (co piąty raz) rezygnuje, zanim się rozpędzi, i składa skrzydła (`QUITS`), a siada trochę dalej w tył i w bok, zależnie od siły machania (`PUSHED` w `src/game/rise.ts`).
+Z wysokością rośnie wydłużenie kadłuba, a płetwy zwisają luźno ze stawów (`dangle` w `src/scene/duck.ts`).
 Póki skrzydła są złożone, gra rysuje lżejszą siatkę z ich kształtem policzonym raz przy wczytaniu (`src/scene/calm.ts`).
 
 Kaczory skrzydeł nie rozkładają (`WINGS = false` w `src/game/duck-brain.ts`). Niedokończoną próbę
@@ -83,7 +113,7 @@ można oglądać pod `/lab.html` przy włączonym `npm run dev`; do zbudowanej g
 
 ## Dla rodzica
 
-Pełny ekran włącza się po pierwszym kliknięciu, a Esc z niego wychodzi (pełny ekran włączony
+Pełny ekran można włączyć w ustawieniach rodzica, a Esc z niego wychodzi (pełny ekran włączony
 klawiszem F11 wyłącza się tylko przez F11).
 
 Ustawienia (głośność, liczba kaczek, odgłosy, pokaz, pełny ekran, autorzy): przytrzymaj

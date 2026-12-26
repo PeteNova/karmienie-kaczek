@@ -27,7 +27,7 @@ const BLUR = [8.253, 11.06, 1.766, 0, 2.955];
 const LEVELS = BLUR.length;
 /** Najdłuższy krok: przy 30 kl./s i więcej wystarcza jeden na klatkę. */
 const MAX_STEP = 1 / 29;
-const DROPS = 12;
+const DROPS = 14;
 const DUCKS = 5;
 
 export interface Rock { x: number; z: number; r: number }
@@ -35,9 +35,10 @@ export interface Rock { x: number; z: number; r: number }
 export interface Waves {
   /** R = wysokość fali w metrach, G = jej prędkość w górę (m/s). */
   texture(): THREE.Texture;
-  drop(x: number, z: number, strength: number): void;
-  /** Kaczki: położenie i kierunek dziobem (xz). */
-  setDucks(ducks: readonly { position: { x: number; z: number }; heading: number }[]): void;
+  /** Wgłębienie o promieniu `radius` (m), z którego rozchodzi się krąg. */
+  drop(x: number, z: number, strength: number, radius?: number): void;
+  /** Kaczki: położenie, kierunek dziobem (xz) i na ile kadłub wyszedł z wody (0..1). */
+  setDucks(ducks: readonly { position: { x: number; z: number }; heading: number; lift?: number }[]): void;
   /** `wind` 0..1: tyle fali rozbija się o przeszkody. */
   update(time: number, wind: number): void;
 }
@@ -79,6 +80,8 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
   const origin = slots(); // gdzie były w poprzedniej
   const now = slots(); // początek i koniec bieżącego kroku
   const before = slots();
+  // Wynurzenie: cel, stan z poprzedniej klatki oraz początek i koniec bieżącego kroku.
+  const [raised, wasRaised, liftNow, liftBefore] = Array.from({ length: 4 }, () => new Array<number>(DUCKS).fill(0)) as [number[], number[], number[], number[]];
   const still = new Array<number>(DUCKS).fill(1); // 1 = kaczka w miejscu, 0 = płynie
 
   const down = new THREE.ShaderMaterial({
@@ -113,6 +116,8 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
     uNow: { value: now },
     uBefore: { value: before },
     uStill: { value: still },
+    uLift: { value: liftNow },
+    uLiftBefore: { value: liftBefore },
     uObstacles: { value: obstacles(rocks) },
     uWind: { value: 0 },
     uTime: { value: 0 },
@@ -126,7 +131,7 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
       uniform sampler2D uState, uSmooth, uObstacles;
       uniform vec4 uDrops[DROPS]; // x, z, promień, wysokość
       uniform vec4 uNow[DUCKS], uBefore[DUCKS]; // x, z, kierunek
-      uniform float uStill[DUCKS];
+      uniform float uStill[DUCKS], uLift[DUCKS], uLiftBefore[DUCKS];
       uniform float uTime, uWind, uStep;
       varying vec2 vUv;
 
@@ -181,12 +186,14 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
         for (int i = 0; i < DUCKS; i++) {
           vec2 d = p - uNow[i].xy;
           if (dot(d, d) > 0.7) continue;
-          float body = hull(p, uNow[i]);
+          // Podrywająca się kaczka dotyka wody już tylko kuprem i nogami.
+          float body = hull(p, uNow[i]) / (1.0 - 0.6 * uLift[i]);
           // Ruszający się kadłub wypycha wodę przed sobą i zostawia za sobą miejsce, w które ona wpada.
           // To całe źródło śladu: rośnie z prędkością, a przy kaczce w miejscu jest dokładnie zerem.
-          height += displaced(p, uNow[i]) - displaced(p, uBefore[i]);
+          // Gdy kadłub się wynurza, woda zapada się w puste miejsce, a gdy siada, znów ją wypycha.
+          height += displaced(p, uNow[i]) * (1.0 - uLift[i]) - displaced(p, uBefore[i]) * (1.0 - uLiftBefore[i]);
           // Kaczka w miejscu lekko się kołysze: delikatne kręgi od obwodu kadłuba.
-          velocity += sin(uTime * 19.0 + float(i) * 2.1) * exp(-pow((body - 1.25) / 0.22, 2.0)) * 0.7 * uStep * uStill[i];
+          velocity += sin(uTime * 19.0 + float(i) * 2.1) * exp(-pow((body - 1.25) / 0.22, 2.0)) * 0.7 * uStep * uStill[i] * (1.0 - uLift[i]);
           // Pod kadłubem tafla ma kształt kadłuba, więc cudze fale odbijają się od niego i uginają za nim.
           solid = max(solid, 1.0 - smoothstep(0.75, 1.0, body));
         }
@@ -243,12 +250,13 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
 
   return {
     texture: () => front.texture,
-    drop(x, z, strength) {
-      if (pending.length < DROPS) pending.push(new THREE.Vector4(x, z, 0.055, strength * 0.02));
+    drop(x, z, strength, radius = 0.055) {
+      if (pending.length < DROPS) pending.push(new THREE.Vector4(x, z, radius, strength * 0.02));
     },
     setDucks(ducks) {
       goal.forEach((slot, i) => {
         const d = ducks[i];
+        raised[i] = d?.lift ?? 0;
         if (d) slot.set(d.position.x, d.position.z, Math.sin(d.heading), Math.cos(d.heading));
         else slot.set(999, 999, 0, 1);
       });
@@ -285,6 +293,8 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
         goal.forEach((slot, i) => {
           before[i]!.lerpVectors(origin[i]!, slot, (n - 1) / steps);
           now[i]!.lerpVectors(origin[i]!, slot, n / steps);
+          liftBefore[i] = THREE.MathUtils.lerp(wasRaised[i]!, raised[i]!, (n - 1) / steps);
+          liftNow[i] = THREE.MathUtils.lerp(wasRaised[i]!, raised[i]!, n / steps);
         });
         blur();
         uniforms.uTime.value = time - elapsed * (1 - n / steps);
@@ -292,7 +302,10 @@ export function createWaves(renderer: THREE.WebGLRenderer, rocks: readonly Rock[
         draw(step, back);
         [front, back] = [back, front];
       }
-      goal.forEach((slot, i) => origin[i]!.copy(slot));
+      goal.forEach((slot, i) => {
+        origin[i]!.copy(slot);
+        wasRaised[i] = raised[i]!;
+      });
       renderer.setRenderTarget(null);
     },
   };

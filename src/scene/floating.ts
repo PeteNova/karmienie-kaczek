@@ -1,23 +1,23 @@
-// Liście na stawie: pływające (przy brzegach, na otwartej wodzie tylko wyjątkowo) i mniej więcej co sekundę jeden
-// spadający, który zostawia krąg, chwilę pływa i tonie.
+// Liście na stawie: pływające (na początku tylko na pierwszym planie) i co kilka sekund jeden
+// spadający (co jakiś czas dużo naraz, game/leaf-fall.ts), który zostawia krąg, chwilę pływa, a potem powoli opada na dno.
 import * as THREE from 'three';
 import { Drift, type Swimmer } from '../game/drift.ts';
+import { LeafFall, LEAVES } from '../game/leaf-fall.ts';
+import { leafAt, leafCurl, leafPath, type LeafPath } from '../game/leaf-path.ts';
 import { keepOut, OBSTACLES, type Point } from '../game/pond.ts';
 import { restOn, spread } from '../game/spread.ts';
 import { GRADE_GLSL } from './grade.ts';
 import { seeded } from './random.ts';
-import { LIVE_LAYER } from './still.ts';
+import { BED_SHADOW, SHADOW_TONE, type Bed } from './bed.ts';
+import { LIVE_LAYER, SUNKEN_LAYER } from './still.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { WAVE_AREA } from './waves.ts';
 import { EYE } from './view.ts';
 
-/** Skupiska odczytane z art/images/scene_2.jpeg (2576x1449): środek, rozrzut i liczba liści (mniej niż na zdjęciu). */
+/** Skupiska odczytane z art/images/scene_2.jpeg (2576x1449): środek, rozrzut i liczba liści (mniej niż na zdjęciu).
+ * Bez skupisk z głębi zdjęcia: tamtego brzegu w scenie już nie ma. */
 const CLUSTERS: [px: number, py: number, rx: number, ry: number, count: number][] = [
-  // lewy brzeg
-  [130, 230, 130, 70, 7], [330, 250, 160, 60, 8], [180, 340, 170, 70, 7], [110, 460, 120, 90, 5], [220, 520, 110, 60, 3],
-  [290, 220, 150, 45, 5], [260, 360, 150, 45, 4], [300, 590, 60, 35, 2],
-  // prawy brzeg
-  [2150, 240, 170, 60, 6], [2330, 330, 140, 80, 6], [2430, 470, 130, 100, 4], [2220, 370, 130, 50, 4],
+  // przy prawej kępie trawy
   [2500, 900, 70, 70, 3], [2520, 1040, 50, 60, 4],
   // pierwszy plan
   [230, 960, 40, 25, 1], [320, 1030, 40, 25, 1], [530, 1230, 30, 20, 1], [200, 1270, 60, 40, 1], [710, 1310, 30, 20, 1],
@@ -35,13 +35,28 @@ function onWater(px: number, py: number): [number, number] {
   return [EYE.x + right * k, EYE.z - (up * Math.sin(pitch) + Math.cos(pitch)) * k];
 }
 
-/** Liście w powietrzu i świeżo po upadku naraz. */
-const FALLING = 28;
+/** Liście w powietrzu i na wodzie, a do tego zapas na leżące na dnie. */
+const FALLING = LEAVES * 2;
+/** Jaka część liści spada na pierwszym planie, blisko kamery, a jaka za bliższym głazem i na środku stawu; reszta pojedynczo w głębi. */
+const CLOSE = 0.55;
+const MIDDLE = 0.32;
+/** Środek stawu (z): od linii bliższego głazu w głąb. */
+const BEHIND = { from: -3.2, to: 1.1 };
+/** Głębia stawu (z): liście rozrzucone po całej szerokości, bez skupisk po bokach. */
+const DEEP = { from: -6.5, to: -3.2 };
+/** Pierwszy plan (z): od dolnej części kadru daleko za jego dolną krawędź (2,05), więc wiele przelatuje tylko przed oczami; kamera jest w 3,5. */
+const FRONT = { from: 1.2, to: 2.75 };
 /** Powyżej górnej krawędzi kadru, więc liść wlatuje w obraz, zamiast pojawiać się w powietrzu. */
 const START = 2.2;
-/** Sekundy pływania po upadku i tonięcia. */
-const AFLOAT = 14;
-const SINK = 4;
+/** Sekundy pływania po upadku; każdy liść nasiąka trochę inaczej długo. */
+const AFLOAT = 12;
+/** Opadanie na dno: prędkość (m/s) i ile z niej ma na początku, póki trzyma go jeszcze tafla. */
+const SINK = 0.055;
+/** Leżenie na dnie (s) i zanikanie na końcu, gdy przykrywa go muł. */
+const LIE = { from: 22, to: 45 };
+const FADE = 6;
+/** Płycej (m) liść nie tonie, tylko osiada na mieliźnie i tam zanika. */
+const SHOAL = 0.04;
 
 /**
  * Wielkość gatunków z pól 8-15 atlasu względem klonu i dębu (kolejność jak w scripts/draw_leaves.py):
@@ -50,9 +65,17 @@ const SINK = 4;
 const SPECIES = [0.85, 1, 0.9, 0.85, 1.05, 1.4, 1.3, 0.95];
 const sizeOf = (tile: number) => (tile < 8 ? 1 : SPECIES[tile - 8]!);
 
-/** Pole atlasu z dwóch losowań: klony (0-2) najczęstsze, potem dęby (3-7), reszta to lipa, buk i osika (9-11). */
-const tileOf = (group: number, which: number) =>
-  group < 0.4 ? Math.floor(which * 3) : group < 0.7 ? 3 + Math.floor(which * 5) : 9 + Math.floor(which * 3);
+/**
+ * Pole atlasu z dwóch losowań: najczęściej klony, potem dęby, reszta to lipa, buk i osika.
+ * Najjaśniejsze (żółty klon 0, blady klon 3, jasne dęby 6 i 7) są pominięte: w słońcu wyglądały nienaturalnie.
+ */
+const MAPLES = [1, 2];
+const OAKS = [4, 5];
+const OTHERS = [9, 10, 11];
+const tileOf = (group: number, which: number) => {
+  const kind = group < 0.4 ? MAPLES : group < 0.68 ? OAKS : OTHERS;
+  return kind[Math.floor(which * kind.length)]!;
+};
 
 interface Falling {
   born: number;
@@ -60,39 +83,52 @@ interface Falling {
   x: number;
   z: number;
   turn: number;
+  /** Tor opadania (game/leaf-path.ts), a po upadku obrót, który jeszcze wytraca (rad/s). */
+  path: LeafPath;
   spin: number;
-  /** Kierunek, częstość i zasięg wahania na boki. */
-  way: number;
-  swing: number;
-  reach: number;
-  speed: number;
+  /** Jak wysoko sterczą wygięte brzegi (m): o tyle głębiej musi zatonąć. */
+  tall: number;
   /** Który z kolei dotknął wody: późniejszy kładzie się na wcześniejszych. */
   order: number;
+  /** Ile pływa (s), a po zatonięciu: dno pod nim, jego nachylenie i ile na nim leży; `down` to chwila osiągnięcia dna. */
+  soak: number;
+  rest: number;
+  bottom: { y: number; pitch: number; roll: number } | null;
+  down: number | null;
+  sway: number;
 }
 
-/** Lekko zwinięta kartka 1x1 z wycinkiem atlasu (4x4 pola) wybieranym na instancję. */
-function leafGeometry(): THREE.BufferGeometry {
-  const geometry = new THREE.PlaneGeometry(1, 1, 4, 4);
-  geometry.rotateX(-Math.PI / 2);
-  const p = geometry.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const z = p.getZ(i);
-    p.setY(i, x * x * 0.22 + z * z * 0.1 + x * z * 0.12 - 0.02);
+/** Najniższy punkt wygiętego liścia (jego brzeg to mniej więcej koło w kwadracie 1x1). */
+function lowest([a, b, twist, wave]: readonly number[]): number {
+  let low = 0;
+  for (let i = 0; i < 16; i++) {
+    const x = 0.45 * Math.cos((i / 8) * Math.PI);
+    const z = 0.45 * Math.sin((i / 8) * Math.PI);
+    low = Math.min(low, a! * x * x + b! * z * z + twist! * x * z + wave! * z * z * z);
   }
-  geometry.computeVertexNormals();
+  return low;
+}
+
+/** Kartka 1x1 z wycinkiem atlasu (4x4 pola); wycinek i wygięcie ma każda instancja własne. */
+function leafGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.PlaneGeometry(1, 1, 6, 6);
+  geometry.rotateX(-Math.PI / 2);
+  geometry.deleteAttribute('normal');
   return geometry;
 }
 
 export interface Floating {
   mesh: THREE.InstancedMesh;
+  /** Te same liście pod wodą: rysowane do obrazu, który woda załamuje (jak nogi kaczek). */
+  sunken: THREE.InstancedMesh;
+  shadows: THREE.InstancedMesh;
   /** `waves` i `wind` to stan tafli (pond-water.ts): liście unoszą się na niej i przechylają. */
   update(time: number, waves?: THREE.Texture, wind?: number, ducks?: readonly Swimmer[]): void;
   /** Krąg na wodzie popycha liście. */
   ripple(at: Point, strength: number): void;
 }
 
-export async function loadFloating(onLand: (at: Point) => void): Promise<Floating> {
+export async function loadFloating(bed: Bed, onLand: (at: Point) => void): Promise<Floating> {
   const map = await new THREE.TextureLoader().loadAsync('assets/v2/leaves_water.webp');
   map.flipY = false;
   map.colorSpace = THREE.SRGBColorSpace;
@@ -102,8 +138,15 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
   const total = CLUSTERS.reduce((sum, c) => sum + c[4], 0);
   const count = total + FALLING;
   const places = new Float32Array(count * 4); // x, z, obrót, faza
-  const looks = new Float32Array(count * 3); // wielkość, pole atlasu, jasność
+  const looks = new Float32Array(count * 4); // wielkość, pole atlasu, jasność, najniższy punkt
+  const curls = new Float32Array(count * 4); // wygięcie: game/leaf-path.ts
   const airs = new Float32Array(count * 3); // wysokość, pochylenie w przód i na bok
+  const fades = new Float32Array(count).fill(1); // 1 = cały widoczny, 0 = zniknął w mule
+  const bendLeaf = (i: number, strength: number) => {
+    const curl = leafCurl(random, strength);
+    curls.set(curl, i * 4);
+    looks[i * 4 + 3] = lowest(curl);
+  };
   let n = 0;
   for (const [px, py, rx, ry, count] of CLUSTERS) {
     for (let i = 0; i < count; i++) {
@@ -118,7 +161,9 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       places.set([x, z, random() * Math.PI * 2, random() * Math.PI * 2], n * 4);
       // W głębi liście są trochę większe, żeby nie ginęły.
       const tile = tileOf(random(), random());
-      looks.set([(0.15 + 0.08 * random()) * sizeOf(tile) * (1 + Math.max(0, -z - 3) * 0.06), tile, 0.75 + 0.4 * random()], n * 3);
+      looks.set([(0.15 + 0.08 * random()) * sizeOf(tile) * (1 + Math.max(0, -z - 3) * 0.06), tile, 0.65 + 0.3 * random()], n * 4);
+      // Namoknięte liście są bardziej płaskie niż te, które dopiero spadają.
+      bendLeaf(n, 0.6);
       n++;
     }
   }
@@ -126,7 +171,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
   // Zderzenia: liść to koło trochę mniejsze niż jego kwadratowy wycinek.
   const radius = new Float32Array(count);
   const resting = Array.from({ length: total }, (_, i) => i);
-  for (const i of resting) radius[i] = looks[i * 3]! * 0.44;
+  for (const i of resting) radius[i] = looks[i * 4]! * 0.44;
   for (let pass = 0; pass < 80 && spread(places, radius, resting); pass++);
   // Na starcie żaden na żadnym nie leży; spadłe liście mogą.
   const rise = new Float32Array(count);
@@ -140,20 +185,32 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
 
   const geometry = leafGeometry();
   const aPlace = new THREE.InstancedBufferAttribute(places, 4).setUsage(THREE.DynamicDrawUsage);
-  const aLook = new THREE.InstancedBufferAttribute(looks, 3).setUsage(THREE.DynamicDrawUsage);
+  const aLook = new THREE.InstancedBufferAttribute(looks, 4).setUsage(THREE.DynamicDrawUsage);
+  const aCurl = new THREE.InstancedBufferAttribute(curls, 4).setUsage(THREE.DynamicDrawUsage);
   const aAir = new THREE.InstancedBufferAttribute(airs, 3).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('aPlace', aPlace);
   geometry.setAttribute('aLook', aLook);
+  geometry.setAttribute('aCurl', aCurl);
+  const aFade = new THREE.InstancedBufferAttribute(fades, 1).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('aAir', aAir);
+  geometry.setAttribute('aFade', aFade);
   const time = { value: 0 };
   const waves = { value: new THREE.Texture() };
   const wind = { value: 0 };
-  const material = new THREE.ShaderMaterial({
-    uniforms: { uMap: { value: map }, uTime: time, uWaves: waves, uWind: wind, ...sunUniforms },
+  const paint = (under: boolean, shadow = false) => new THREE.ShaderMaterial({
+    defines: shadow ? { LEAF_SHADOW: '' } : under ? { UNDER: '' } : {},
+    depthWrite: !shadow,
+    transparent: under,
+    uniforms: { uBed: { value: bed.depth }, uMap: { value: map }, uTime: time, uWaves: waves, uWind: wind, ...sunUniforms },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
-      attribute vec4 aPlace;
-      attribute vec3 aLook, aAir;
+      attribute vec4 aPlace, aLook, aCurl;
+      attribute vec3 aAir;
+      attribute float aFade;
+      #ifdef LEAF_SHADOW
+      ${BED_SHADOW}
+      #endif
+      varying float vFade;
       uniform float uTime, uWind;
       uniform sampler2D uWaves;
       varying vec2 vUv2;
@@ -169,7 +226,10 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       void main() {
         float turn = aPlace.z + 0.25 * sin(uTime * 0.21 + aPlace.w);
         mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
-        vec3 p = position * aLook.x;
+        vec3 p = position;
+        p.y = aCurl.x * p.x * p.x + aCurl.y * p.z * p.z + aCurl.z * p.x * p.z + aCurl.w * p.z * p.z * p.z - aLook.w;
+        vec3 nl = normalize(vec3(-2.0 * aCurl.x * p.x - aCurl.z * p.z, 1.0, -2.0 * aCurl.y * p.z - aCurl.z * p.x - 3.0 * aCurl.w * p.z * p.z));
+        p *= aLook.x;
         mat2 pitch = mat2(cos(aAir.y), sin(aAir.y), -sin(aAir.y), cos(aAir.y));
         mat2 roll = mat2(cos(aAir.z), sin(aAir.z), -sin(aAir.z), cos(aAir.z));
         p.xz = spin * p.xz;
@@ -177,7 +237,6 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
         p.yx = roll * p.yx;
         p.xz += aPlace.xy + 0.025 * vec2(sin(uTime * 0.33 + aPlace.y * 0.7), cos(uTime * 0.27 + aPlace.x * 0.9));
         p.y += aAir.x + 0.01 + 0.002 * sin(uTime * 1.3 + aPlace.w * 3.0);
-        vec3 nl = normal;
         nl.xz = spin * nl.xz;
         nl.yz = pitch * nl.yz;
         nl.yx = roll * nl.yx;
@@ -194,61 +253,120 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
         }
         vNormalW = nl;
         vWorld = p;
+        vFade = aFade;
         float tile = aLook.y;
         vUv2 = vec2((mod(tile, 4.0) + 0.02 + 0.96 * uv.x) / 4.0, (floor(tile / 4.0) + 0.02 + 0.96 * (1.0 - uv.y)) / 4.0);
         vTone = aLook.z;
         // Część liści ze zdjęcia jest mocniej czerwona; narysowane gatunki mają własne barwy.
         vRed = (step(5.1, aPlace.w) * 0.8 + 0.2 * step(3.6, aPlace.w)) * step(tile, 7.5);
+        #ifdef LEAF_SHADOW
+        p = projectShadow(p);
+        #endif
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D uMap;
       varying vec2 vUv2;
       varying vec3 vNormalW, vWorld;
-      varying float vTone, vRed;
+      varying float vTone, vRed, vFade;
+      #ifdef LEAF_SHADOW
+      ${SHADOW_TONE}
+      #endif
       ${GRADE_GLSL}
       ${SUN_GLSL}
       void main() {
+        #ifdef LEAF_SHADOW
+        float opacity = texture2D(uMap, vUv2, min(2.4, vGap * 2.8)).a;
+        gl_FragColor = bedShadow(opacity);
+        gl_FragColor.a *= vFade;
+        return;
+        #endif
         vec4 texel = texture2D(uMap, vUv2);
+        #ifndef UNDER
         if (texel.a < 0.5) discard;
+        #else
+        if (texel.a < 0.03) discard;
+        if (vWorld.y > 0.0 || vFade <= 0.0) discard;
+        #endif
         vec3 n = normalize(vNormalW);
         vec3 light = daylight(n.y < 0.0 ? -n : n, sunlit(vWorld + vec3(0.0, 0.012, 0.0)), 1.0);
         gl_FragColor = vec4(grade(texel.rgb * mix(vec3(1.0), vec3(1.05, 0.55, 0.45), vRed) * vTone * light, vWorld.z), 1.0);
+        #ifdef UNDER
+        // Nasiąknięty jest ciemniejszy, a im głębiej, tym bardziej w barwie wody. Ten obraz jest liniowy, jak nogi kaczek.
+        gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.72, vec3(0.06, 0.055, 0.025), 1.0 - exp(vWorld.y * 1.3));
+        gl_FragColor.a = vFade * smoothstep(0.08, 0.9, texel.a);
+        #endif
         #include <colorspace_fragment>
       }`,
   });
-  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  const mesh = new THREE.InstancedMesh(geometry, paint(false), count);
   mesh.frustumCulled = false;
   mesh.layers.set(LIVE_LAYER);
+  const sunken = new THREE.InstancedMesh(geometry, paint(true), count);
+  sunken.frustumCulled = false;
+  sunken.layers.set(SUNKEN_LAYER);
+  sunken.userData.noMirror = true;
+  const shadows = new THREE.InstancedMesh(geometry, paint(true, true), count);
+  shadows.frustumCulled = false;
+  shadows.layers.set(SUNKEN_LAYER);
+  shadows.userData.noMirror = true;
+  shadows.renderOrder = -1;
   // Ruchome: nie trafia do raz rysowanego odbicia brzegu.
   mesh.userData.noMirror = true;
 
   // Wolne miejsca leżą głęboko pod wodą, dopóki nic w nich nie spada.
   for (let i = total; i < count; i++) airs[(i * 3)] = -5;
   const falling: (Falling | undefined)[] = Array.from({ length: FALLING }, () => undefined);
-  let next = -1;
+  const leafFall = new LeafFall(random);
+  let opened = -1;
   const between = (a: number, b: number) => a + (b - a) * random();
 
-  const spawn = (slot: number, now: number) => {
+  const spawn = (slot: number, now: number, gust: number) => {
     const i = total + slot;
-    // Liść spada przy brzegu, obok już leżących; na otwartą wodę trafia tylko wyjątkowo.
-    const near = Math.floor(random() * total) * 4;
-    const stray = random() < 0.03;
+    const stray = random() < 0.03 + 0.07 * gust;
+    const zone = stray ? 1 : random();
+    const close = zone < CLOSE;
+    const { from, to } = close ? FRONT : zone < CLOSE + MIDDLE ? BEHIND : DEEP;
+    const z = between(from, to);
+    const wide = (close ? 0.6 : 0.3) + 0.75 * (EYE.z - z); // połowa szerokości kadru w tym miejscu
+    // Zbłąkany liść trafia na otwartą wodę przed kaczkami (w podmuchu trochę częściej).
+    const spot = stray ? { x: between(-2, 2), z: between(-2.5, 0.5) }
+      : keepOut({ x: between(-wide, wide), z }, OBSTACLES.solid, 0.12);
     falling[slot] = {
       born: now, landed: false,
-      x: stray ? between(-2, 2) : places[near]! + between(-0.2, 0.2),
-      z: stray ? between(-2.5, 0.5) : places[near + 1]! + between(-0.2, 0.2), turn: between(0, Math.PI * 2),
-      order: 0, spin: between(-0.7, 0.7), way: between(0, Math.PI), swing: between(2.2, 3.4), reach: between(0.1, 0.24), speed: between(0.3, 0.45),
+      x: spot.x, z: spot.z, turn: between(0, Math.PI * 2),
+      order: 0, spin: 0, tall: 0, soak: AFLOAT * between(0.7, 1.5), rest: between(LIE.from, LIE.to), bottom: null, down: null, sway: between(0, Math.PI * 2),
+      // W podmuchu pędzi ukosem nad stawem, z prawej do lewej, i spada tam, gdzie zwykle. Słabnący wiatr już nie porywa.
+      path: leafPath(random, START, gust < 0.2 ? 0 : Math.min(1, gust * between(0.8, 1.15))),
     };
     const tile = tileOf(random(), random());
-    looks.set([between(0.17, 0.24) * sizeOf(tile), tile, between(0.85, 1.15)], i * 3);
-    radius[i] = looks[i * 3]! * 0.44;
+    looks.set([between(0.17, 0.24) * sizeOf(tile), tile, between(0.68, 0.95)], i * 4);
+    bendLeaf(i, 1);
+    const [across, along, twist] = [curls[i * 4]!, curls[i * 4 + 1]!, curls[i * 4 + 2]!].map(Math.abs) as [number, number, number];
+    falling[slot]!.tall = looks[i * 4]! * 0.2 * (across + along + twist);
+    fades[i] = 1;
+    radius[i] = looks[i * 4]! * 0.44;
     places[i * 4 + 3] = between(0, Math.PI * 2);
-    aLook.needsUpdate = true;
+    aLook.needsUpdate = aCurl.needsUpdate = true;
   };
 
-  const below = (order: number) => [...resting, ...falling.flatMap((leaf, slot) =>
-    (leaf?.landed && leaf.order < order && airs[(total + slot) * 3]! > -0.005 ? [total + slot] : []))];
+  // Leżące na wodzie, od najwcześniej spadłego; liczone raz na klatkę, bo w podmuchu jest ich dużo.
+  let floor: { i: number; order: number }[] = [];
+  const lookAround = () => {
+    floor = [];
+    falling.forEach((leaf, slot) => {
+      if (leaf?.landed && airs[(total + slot) * 3]! > -0.005) floor.push({ i: total + slot, order: leaf.order });
+    });
+    floor.sort((a, b) => a.order - b.order);
+  };
+  const below = (order: number) => {
+    const found = resting.slice();
+    for (const { i, order: earlier } of floor) {
+      if (earlier >= order) break;
+      found.push(i);
+    }
+    return found;
+  };
   const support = (slot: number, x: number, z: number, order: number) => {
     const i = total + slot;
     places[i * 4] = x;
@@ -256,41 +374,69 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     return restOn(places, radius, rise, i, below(order));
   };
 
+  /** Nasiąknięty opada, kołysząc się na boki, kładzie się na dnie według jego nachylenia i po dłuższym czasie zanika. */
+  const sink = (slot: number, leaf: Falling, t: number, turn: number) => {
+    const i = total + slot;
+    const x = places[i * 4]!, z = places[i * 4 + 1]!;
+    if (!leaf.bottom) {
+      const slope = (dx: number, dz: number) => THREE.MathUtils.clamp((bed.height(x + dx, z + dz) - bed.height(x - dx, z - dz)) / 0.14, -0.9, 0.9);
+      leaf.bottom = { y: bed.height(x, z), pitch: -Math.atan(slope(0, 0.07)), roll: -Math.atan(slope(0.07, 0)) };
+      settle(i);
+    }
+    const { y, pitch, roll } = leaf.bottom;
+    const shoal = y > -SHOAL;
+    // Odrywa się od tafli powoli, potem opada równo.
+    const way = SINK * (t - 1.6 * (1 - Math.exp(-t / 1.6)));
+    // Już pod taflą, choćby minimalnie: na samej granicy migałby.
+    const height = shoal ? rise[i]! : Math.max(y + 0.004, Math.min(rise[i]!, -0.006 - leaf.tall * Math.min(1, t)) - way);
+    const landed = shoal || height <= y + 0.0041;
+    if (landed && leaf.down === null) leaf.down = t;
+    // Kołysanie rośnie po oderwaniu i gaśnie tuż nad dnem; tam przechodzi w nachylenie dna.
+    const lay = shoal ? 0 : 1 - THREE.MathUtils.smoothstep(height - y, 0, 0.08);
+    const loose = shoal ? 0 : Math.min(1, t / 2.5) * (1 - lay);
+    const swing = t * 1.9 + leaf.sway;
+    const side = 0.03 * loose;
+    const lying = leaf.down === null ? 0 : t - leaf.down;
+    fades[i] = 1 - THREE.MathUtils.smoothstep(lying, leaf.rest, leaf.rest + FADE);
+    if (lying > leaf.rest + FADE) {
+      falling[slot] = undefined;
+      airs[i * 3] = -5;
+      return;
+    }
+    places.set([home[i * 2]! + Math.cos(leaf.sway) * Math.sin(swing) * side, home[i * 2 + 1]! + Math.sin(leaf.sway) * Math.sin(swing) * side, turn], i * 4);
+    airs.set([height, pitch * lay + 0.3 * loose * Math.cos(swing) * Math.sin(leaf.sway), roll * lay - 0.3 * loose * Math.cos(swing) * Math.cos(leaf.sway)], i * 3);
+  };
+
   const fall = (slot: number, now: number) => {
     const leaf = falling[slot];
     if (!leaf) return;
     const i = total + slot;
     const age = now - leaf.born;
-    // Liść opada wahadłowo: na końcach wahnięcia prawie staje, w środku przyspiesza i się przechyla.
-    const down = (t: number) => leaf.speed * (t - (0.35 / (2 * leaf.swing)) * Math.sin(2 * leaf.swing * t));
-    let height = START - down(age);
-    // Przy samej wodzie wahanie gaśnie i liść kładzie się płasko.
-    const calm = THREE.MathUtils.clamp(height / 0.35, 0, 1);
-    const side = Math.sin(leaf.swing * age) * leaf.reach;
-    let pitch = 0.35 * Math.sin(leaf.swing * age * 0.7 + 1) * calm;
-    const roll = -0.85 * Math.cos(leaf.swing * age) * calm;
+    const pose = leafAt(leaf.path, age);
+    let { height } = pose;
     let { x, z, turn } = leaf;
-    const under = !leaf.landed && height < 0.15
-      ? support(slot, x + Math.cos(leaf.way) * side, z + Math.sin(leaf.way) * side * 0.6, Infinity) : 0;
+    const under = !leaf.landed && height < 0.15 ? support(slot, x + pose.x, z + pose.z, Infinity) : 0;
     if (!leaf.landed && height > under) {
-      x += Math.cos(leaf.way) * side;
-      z += Math.sin(leaf.way) * side * 0.6;
-      turn += leaf.spin * age;
+      x += pose.x;
+      z += pose.z;
+      turn += pose.turn;
     } else {
       if (!leaf.landed) {
         // Miejsce i obrót z chwili dotknięcia wody zostają na czas pływania.
         leaf.landed = true;
-        leaf.x += Math.cos(leaf.way) * side;
-        leaf.z += Math.sin(leaf.way) * side * 0.6;
-        leaf.turn += leaf.spin * age;
+        leaf.x += pose.x;
+        leaf.z += pose.z;
+        leaf.turn += pose.turn;
         leaf.born = now;
-        leaf.speed = 0;
+        leaf.spin = THREE.MathUtils.clamp(leaf.path.spin, -1.5, 1.5);
         leaf.order = ++landings;
         rise[i] = under;
         places[i * 4] = leaf.x;
         places[i * 4 + 1] = leaf.z;
         settle(i);
-        drift.velocity.fill(0, i * 2, i * 2 + 2);
+        // Rozpęd z powietrza niesie go jeszcze kawałek po wodzie.
+        const earlier = leafAt(leaf.path, age - 0.05);
+        drift.velocity.set([(pose.x - earlier.x) * 20 * 0.35, (pose.z - earlier.z) * 20 * 0.35], i * 2);
         // Kręgi na wodzie tylko, gdy trafił w wodę, a nie w inny liść.
         if (under === 0) onLand({ x: leaf.x, z: leaf.z });
       }
@@ -298,22 +444,14 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       x = places[i * 4]!;
       z = places[i * 4 + 1]!;
       turn = leaf.turn + leaf.spin * 0.4 * (1 - Math.exp(-afloat));
-      // Nasiąka i powoli znika pod taflą.
-      const sinking = THREE.MathUtils.clamp((afloat - AFLOAT) / SINK, 0, 1);
+      if (leaf.bottom || afloat > leaf.soak) return sink(slot, leaf, afloat - leaf.soak, turn);
       // Spod spodu może mu coś zniknąć albo może się na coś nasunąć: w górę od razu, w dół łagodnie.
       const rest = support(slot, x, z, leaf.order);
       rise[i] = Math.max(rest, rise[i]! - 0.0006);
-      height = rise[i]! - 0.045 * sinking;
-      if (sinking > 0) height = Math.min(height, -0.006);
-      pitch = 0;
-      if (afloat > AFLOAT + SINK) {
-        falling[slot] = undefined;
-        height = -5;
-      }
+      height = rise[i]!;
     }
-    const flat = leaf.landed ? 0 : roll;
     places.set([x, z, turn], i * 4);
-    airs.set([height, leaf.landed ? 0 : pitch, flat], i * 3);
+    airs.set([height, leaf.landed ? 0 : pose.leanZ, leaf.landed ? 0 : pose.leanX], i * 3);
   };
 
   const update = (now: number, surface?: THREE.Texture, breeze = 0, ducks: readonly Swimmer[] = []) => {
@@ -322,12 +460,12 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
     time.value = now;
     if (surface) waves.value = surface;
     wind.value = breeze;
-    if (next < 0) next = now + 1.5;
-    if (now >= next) {
+    if (opened < 0) opened = now;
+    if (leafFall.due(now - opened)) {
       const slot = falling.indexOf(undefined);
-      if (slot >= 0) spawn(slot, now);
-      next = now + between(0.4, 1.4);
+      if (slot >= 0) spawn(slot, now, leafFall.gust(now - opened));
     }
+    lookAround();
     // Lekki prąd z wiatrem, którego kierunek powoli krąży, więc skupiska nie odpływają na stałe.
     const way = now * 0.045;
     drift.update(dt, places, below(Infinity), ducks, { x: Math.cos(way) * 0.012 * breeze, z: Math.sin(way) * 0.007 * breeze }, home);
@@ -340,7 +478,7 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
       places[i * 4 + 1] = free.z;
     }
     for (let slot = 0; slot < FALLING; slot++) fall(slot, now);
-    aPlace.needsUpdate = aAir.needsUpdate = true;
+    aPlace.needsUpdate = aAir.needsUpdate = aFade.needsUpdate = true;
   };
-  return { mesh, update, ripple: (at, strength) => drift.ripple(at, strength) };
+  return { mesh, sunken, shadows, update, ripple: (at, strength) => drift.ripple(at, strength) };
 }

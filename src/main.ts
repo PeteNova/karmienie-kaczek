@@ -8,6 +8,8 @@ import { Food } from './game/food.ts';
 import { CAMERA, OBSTACLES, POND, REACH, VIEW, type Point } from './game/pond.ts';
 import { setupControls } from './input/controls.ts';
 import { DuckView } from './scene/duck.ts';
+import { readBed } from './scene/bed.ts';
+import { floatingTwigs } from './scene/bed-details.ts';
 import { loadFloating } from './scene/floating.ts';
 import { createBucket } from './scene/bucket.ts';
 import { addDuckLights } from './scene/lights.ts';
@@ -15,6 +17,7 @@ import { createPondWater } from './scene/pond-water.ts';
 import { DRIFT_SPOTS, loadScenery } from './scene/scenery.ts';
 import { BANK_CIRCLES } from './scene/bank.ts';
 import { loadTreeImage } from './scene/trees.ts';
+import { createSpray } from './scene/spray.ts';
 import { createStill, LIVE_LAYER, MIRROR_LAYER, SUNKEN_LAYER } from './scene/still.ts';
 import { castSunShadows } from './scene/sunlight.ts';
 import { loadTerrain } from './scene/terrain.ts';
@@ -38,20 +41,27 @@ async function start(): Promise<void> {
   ]);
   OBSTACLES.solid = [...scenery.solid, ...BANK_CIRCLES];
   OBSTACLES.twigs = scenery.twigs;
+  OBSTACLES.blocked = scenery.mask.blocked;
+
   const scene = new THREE.Scene();
   scene.add(terrain, scenery.root);
   // Cienie i nieruchomy obraz powstają raz, zanim na wodzie pojawi się coś ruchomego.
   castSunShadows(renderer, scene);
+  const bed = readBed(renderer, scene);
+  const twigs = floatingTwigs(scenery.root, scenery.rocks);
+  scenery.addShadows(bed);
   const still = createStill(renderer, scene);
   const water = createPondWater(renderer, scene, still, tree, scenery.rocks, scenery.waterline);
-  const floating = await loadFloating((at) => water.ripple(at, 0.45));
+  const floating = await loadFloating(bed, (at) => water.ripple(at, 0.45));
   /** Krąg na tafli porusza też liście. */
-  const ripple = (at: Point, strength: number) => {
-    water.ripple(at, strength);
+  const ripple = (at: Point, strength: number, radius?: number) => {
+    water.ripple(at, strength, radius);
     floating.ripple(at, strength);
+    twigs?.ripple(at, strength);
   };
   addDuckLights(scene);
 
+  const drops = createSpray();
   const pellets = new PelletView();
   const flock = new Flock();
   // Kolejność jak w Flock: trzy samice i dwa kaczory, każda kaczka trochę inna. Samice to model
@@ -64,6 +74,7 @@ async function start(): Promise<void> {
     rigged({ size: 1.01, tint: [1.16, 1.1, 1.08] }),
   ];
   const food = new Food();
+  food.hitSurface = scenery.mask.hit;
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(0.16, 0.2, 48),
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }),
@@ -71,7 +82,7 @@ async function start(): Promise<void> {
   marker.rotation.x = -Math.PI / 2;
   marker.visible = false;
   marker.renderOrder = 3;
-  scene.add(water.mesh, floating.mesh, ...ducks.map((d) => d.root), pellets.mesh, marker);
+  scene.add(water.mesh, floating.mesh, floating.sunken, floating.shadows, ...ducks.map((d) => d.root), pellets.mesh, drops.mesh, marker);
   for (const o of [pellets.mesh, marker]) o.layers.set(LIVE_LAYER);
   pellets.mesh.layers.enable(MIRROR_LAYER);
   for (const duck of ducks) {
@@ -252,8 +263,9 @@ async function start(): Promise<void> {
         if (brain.state === 'shake') sound.splash(0.12);
         previous[i] = brain.state;
       }
-      ducks[i].update(brain, dt);
-      for (const kick of ducks[i].kicks) ripple(kick.at, kick.strength);
+      ducks[i].update(brain, dt, drops.spray);
+      for (const kick of ducks[i].kicks) ripple(kick.at, kick.strength, kick.radius);
+      if (ducks[i].slam > 0) sound.splash(0.16 * ducks[i].slam);
       const bill = bills[i]!;
       const under = ducks[i].bill(tip).y < 0;
       bill.wait -= dt;
@@ -285,6 +297,8 @@ async function start(): Promise<void> {
         bill.wait = 0.16;
       }
     });
+    // Co trzecia grubsza kropla zostawia widoczny krążek; więcej zlałoby się w szum.
+    drops.update(dt, (at, size) => { if (size > 0.0026 && Math.random() < 0.35) water.ripple(at, 0.05 + size * 22, 0.045); });
     water.setDucks(flock.ducks);
     if ((wash -= dt) <= 0 && washed.length) {
       wash = 0.22;
@@ -297,6 +311,7 @@ async function start(): Promise<void> {
     water.update(time);
     const { waves, wind } = water.surface();
     floating.update(time, waves, wind, flock.ducks);
+    twigs?.update(dt, time, wind, flock.ducks);
     pellets.update(food, waves, flock.ducks);
     // Odbicie kaczek co klatkę: spóźnione o klatkę odkleja się od płynącej kaczki.
     water.reflectDucks();
@@ -309,7 +324,7 @@ async function start(): Promise<void> {
 
   if (import.meta.env.DEV) {
     // Do sprawdzania bramek i pomiaru kl./s z konsoli.
-    Object.assign(window, { game: { flock, ducks, food, bucket, sound, panel, quality, renderer, scene, camera, frames: () => frames } });
+    Object.assign(window, { game: { flock, ducks, food, bucket, sound, bed, floating, twigs, panel, quality, renderer, scene, camera, frames: () => frames } });
   }
 }
 

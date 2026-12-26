@@ -9,7 +9,7 @@ export interface Settings {
   graphics: Graphics;
 }
 
-export const DEFAULTS: Settings = { volume: 0.7, ambient: true, ducks: 5, demo: false, fullscreen: true, graphics: 'auto30' };
+export const DEFAULTS: Settings = { volume: 0.7, ambient: true, ducks: 5, demo: false, fullscreen: false, graphics: 'auto30' };
 const KEY = 'kaczki-ustawienia';
 
 /** Przyjmuje dowolne dane (stare lub uszkodzone) i zwraca poprawne ustawienia. */

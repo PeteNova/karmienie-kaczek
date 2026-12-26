@@ -2,6 +2,7 @@
 // ?goly=1 sam teren; ?widok=bok pokazuje rzeźbę z ukosa, ?siatka=1 siatkę modelu, ?pomiar=1 mierzy kl./s, ?wprost=1 bez zapamiętanego obrazu,
 // ?sucho=1 bez wody.
 import * as THREE from 'three';
+import { readBed } from '../scene/bed.ts';
 import { loadFloating } from '../scene/floating.ts';
 import { createPondWater } from '../scene/pond-water.ts';
 import { loadScenery } from '../scene/scenery.ts';
@@ -22,12 +23,13 @@ scene.add(terrain);
 const scenery = query.has('goly') ? undefined : await loadScenery();
 if (scenery) scene.add(scenery.root);
 castSunShadows(renderer, scene);
+const bed = readBed(renderer, scene);
 if (query.has('sucho') || query.has('goly')) waterUniforms.uWater.value = -100;
 const still = createStill(renderer, scene);
 const water = query.has('sucho') || query.has('goly') ? undefined : createPondWater(renderer, scene, still, await loadTreeImage(), scenery?.rocks);
 if (water) scene.add(water.mesh);
-const floating = water ? await loadFloating((at) => water.ripple(at, 0.45)) : undefined;
-if (floating) scene.add(floating.mesh);
+const floating = water ? await loadFloating(bed, (at) => water.ripple(at, 0.45)) : undefined;
+if (floating) scene.add(floating.mesh, floating.sunken);
 if (query.has('siatka')) (terrain.material as THREE.ShaderMaterial).wireframe = true;
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 150);

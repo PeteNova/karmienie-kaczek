@@ -67,7 +67,7 @@ export function castSunShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   });
   // Liście to prostokąty z wyciętym kształtem i leżą płasko: bez własnego cienia.
   const hidden: THREE.Object3D[] = [];
-  scene.traverse((o) => { if (o.visible && o.name.startsWith('leaf')) hidden.push(o); });
+  scene.traverse((o) => { if (o.visible && (o.name.startsWith('leaf') || o.userData.drifting)) hidden.push(o); });
   for (const o of hidden) o.visible = false;
   const previous = scene.overrideMaterial;
   scene.overrideMaterial = material;

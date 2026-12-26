@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { terminal } from './terminal.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const STORE = join(ROOT, '.wersje');
@@ -82,22 +83,34 @@ function build(version) {
 }
 
 function serve(version, folder, port) {
+  let cli;
   const server = createServer(async (req, res) => {
     const reply = (code, type, body) => res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(body);
     try {
       const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
       if (path === '/__wersja') return reply(200, 'text/plain', version);
+      if (path === '/__ustawienia' && cli) return cli.connect(res);
+      if (path === '/__konsola.js' && cli) return reply(200, TYPES['.js'], await readFile(join(ROOT, 'scripts', 'console-client.js')));
       if (path === '/registerSW.js') return reply(200, TYPES['.js'], '');
       const file = join(folder, path.endsWith('/') ? `${path}index.html` : path);
       if (!file.startsWith(folder + sep)) return reply(403, 'text/plain', '');
-      reply(200, TYPES[extname(file)] ?? 'application/octet-stream', await readFile(file));
+      if (cli && file === join(folder, 'index.html')) {
+        const html = await readFile(file, 'utf8');
+        return reply(200, TYPES['.html'], html.replace('</body>', '<script src="/__konsola.js"></script></body>'));
+      }
+      const body = await readFile(file);
+      reply(200, TYPES[extname(file)] ?? 'application/octet-stream', body);
+      if (cli && /\.(glb|webp|jpg|json|mp3)$/.test(path)) cli.log('  ok  ' + path.split('/').pop());
     } catch {
       reply(404, 'text/plain', 'Nie ma takiego pliku');
     }
   });
   return new Promise((done, fail) => {
     server.once('error', fail);
-    server.listen(port, 'localhost', () => done(server.address().port));
+    server.listen(port, 'localhost', () => {
+      if (process.stdin.isTTY || process.env.KACZKI_CLI === '1') cli = terminal(server);
+      done(server.address().port);
+    });
   });
 }
 
@@ -122,7 +135,7 @@ try {
   }
   open(actual ?? port);
   if (actual) {
-    console.log('Pełny ekran włącza się po kliknięciu, Esc z niego wychodzi (po F11 wychodzi tylko F11).');
+    console.log('Pełny ekran można włączyć w ustawieniach; Esc z niego wychodzi (po F11 wychodzi tylko F11).');
     console.log('Zamknięcie tego okna wyłącza grę.');
   } else {
     console.log('Ta wersja już działa w innym oknie.');
