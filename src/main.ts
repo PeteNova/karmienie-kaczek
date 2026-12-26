@@ -147,6 +147,7 @@ async function start(): Promise<void> {
 
   const settings = loadSettings();
   const sound = new Sound();
+  const quack = (gain?: number) => sound.quack(gain);
   const demo = new Demo();
   const applySettings = () => {
     if (quality.setMode(settings.graphics)) resize();
@@ -259,11 +260,10 @@ async function start(): Promise<void> {
     flock.update(dt, food, panel.open() ? null : bucket.held());
     flock.ducks.forEach((brain, i) => {
       if (brain.state !== previous[i]) {
-        if (brain.state === 'happy' || (brain.state === 'notice' && Math.random() < 0.4)) sound.quack();
         if (brain.state === 'shake') sound.splash(0.12);
         previous[i] = brain.state;
       }
-      ducks[i].update(brain, dt, drops.spray);
+      ducks[i].update(brain, dt, drops.spray, quack);
       for (const kick of ducks[i].kicks) ripple(kick.at, kick.strength, kick.radius);
       if (ducks[i].slam > 0) sound.splash(0.16 * ducks[i].slam);
       const bill = bills[i]!;

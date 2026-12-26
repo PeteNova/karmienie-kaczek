@@ -15,6 +15,7 @@ import { FLAP_TIME, NECK, PECK_REACH, SHAKE_TIME, WINGS, WING_ROOM } from '../ga
 import { Turns, type Character } from '../game/character.ts';
 import { BACK_AFTER, BOTH_SIDES, IdleChoice, PAUSE, SPREAD_HOLD, type RiggedIdle } from '../game/idle.ts';
 import { openableBill } from './bill.ts';
+import type { Voice } from '../audio/voice.ts';
 import { calmed, calmTwin, isCalm, type Calm } from './calm.ts';
 import { underwater } from './underwater.ts';
 import { WingWash, type Kick } from './wing-wash.ts';
@@ -101,6 +102,9 @@ const parentQuat = new THREE.Quaternion();
  */
 const FLAT = -0.08;
 const STEEP = -1.1;
+const CALLS = 0.4; // jak często odzywa się na widok karmy
+const CALM_CALL = 0.35; // głośność kwaknięcia bez powodu; przy karmie głośniej
+const CALL_WIDE = 1.15; // przy kwakaniu otwiera dziób trochę szerzej niż przy jedzeniu
 const CHATTER = 6; // otwarć dzioba na sekundę
 /** Zakresy zgięcia przy zbieraniu: nasada szyi, jej środek, głowa (rad). */
 const BENDS: [number, number][] = [[-0.3, 2.2], [-1.3, 1.5], [-2.3, 0.5]];
@@ -182,6 +186,7 @@ export class DuckView {
   private settled = false; // czy zgięcia są już dobrane do bieżącego sięgnięcia
   private readonly bent = [0, 0, 0]; // zgięcia w tej chwili: dochodzą do pozy płynnie
   private readonly hinge = new THREE.Object3D(); // kącik dzioba
+  private voice: Voice | null = null; // trwające kwaknięcie
   private readonly jaws: { influences: number[]; at: number }[] = [];
   private sip = 0;
   /** Czy strzepywanie ma część ze skrzydłami; warsztat (lab.html) włącza ją u siebie. */
@@ -693,7 +698,11 @@ export class DuckView {
     const wide = 0.7 + 0.3 * Math.sin(this.sip * 8.3 + this.phase);
     // Przy zbieraniu dziób kłapie w tym samym rytmie, w którym gra łapie płatki.
     const gape = skimming ? brain.gape * wide : (eating ? biting : this.grazing) * wide * (0.5 - 0.5 * Math.cos(this.sip * Math.PI * 2 * CHATTER));
-    for (const { influences, at } of this.jaws) influences[at] = gape > 0.02 ? gape : 0;
+    // Głos ma pierwszeństwo przed kłapaniem, ale nie z dziobem w wodzie.
+    const call = this.voice?.update(dt) ?? null;
+    if (call === null) this.voice = null;
+    const open = call === null || skimming || eating ? gape : call * CALL_WIDE;
+    for (const { influences, at } of this.jaws) influences[at] = open > 0.02 ? open : 0;
     if (this.grazing < 0.01) {
       this.swing = this.lift = 0;
       this.settled = false;
@@ -967,8 +976,8 @@ export class DuckView {
     return dt * 0.02;
   }
 
-  /** `spray`: krople, które wzbija podrywająca się kaczka. */
-  update(brain: DuckBrain, dt: number, spray?: Spray): void {
+  /** `spray`: krople, które wzbija podrywająca się kaczka; `quack`: odzywa się, o ile nie robi tego już inna. */
+  update(brain: DuckBrain, dt: number, spray?: Spray, quack?: (gain?: number) => Voice | null): void {
     this.root.position.set(brain.position.x, 0, brain.position.z);
     this.root.rotation.y = brain.heading;
     const flaps = this.rigged && brain.vigorous; // dużo karmy na grzbiecie: macha skrzydłami, mało: tylko się otrząsa
@@ -977,11 +986,15 @@ export class DuckView {
       this.choice = new IdleChoice(Math.random, brain.character.odds);
     }
     const alone = (move: string, gap?: number) => DuckView.turns.take(move, DuckView.now(), gap);
+    const say = (gain?: number) => (this.voice = quack?.(gain) ?? this.voice) !== null;
     if (brain.state !== this.state) {
       this.state = brain.state;
       // Nie wszystkie naraz kwaczą na widok karmy ani otrząsają się po niej.
-      if (brain.state === 'notice') this.play(alone('call', 1.2) ? 'quack' : 'swim', 0.08);
-      else if (brain.state === 'happy') this.play(alone('happy', 1.6) ? 'shake' : 'swim');
+      if (brain.state === 'notice') this.play(Math.random() < CALLS && alone('call', 1.2) && say() ? 'quack' : 'swim', 0.08);
+      else if (brain.state === 'happy') {
+        const said = say();
+        this.play(alone('happy', 1.6) ? 'shake' : said ? 'quack' : 'swim');
+      }
       else if (brain.state === 'shake') {
         brain.shakeTime = flaps ? this.takeOff(false, 0.1, true) : SHAKE_TIME;
         if (flaps) brain.flapping = brain.shakeTime;
@@ -1017,6 +1030,7 @@ export class DuckView {
           if (this.thenBack) brain.tipping = (this.settles(beats) + this.toBack()) / tempo + this.actions.stretch!.getClip().duration - this.settles(4) - this.toBack(4);
         } else if (picked === 'under') this.preenUnder(brain, Math.random() < 0.5 ? 'L' : 'R', Math.random() < BOTH_SIDES);
         else if (picked === 'spread') this.spreadWing(brain);
+        else if (picked === 'quack') this.play(say(CALM_CALL) ? 'quack' : 'swim', 0.3);
         else this.play(picked === 'dive' && !dive ? 'preen' : picked, 0.3);
       }
     }

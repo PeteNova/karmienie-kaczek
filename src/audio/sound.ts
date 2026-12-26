@@ -1,4 +1,6 @@
 // Dźwięk rusza po pierwszej interakcji; głośność ma twardy limit i kompresor.
+import { opening, Voice } from './voice.ts';
+
 const QUACKS = ['quack1', 'quack2', 'quack3', 'quack4'];
 const SPLASHES = ['splash1', 'splash2', 'splash3', 'splash4'];
 /** Najwyższe wzmocnienie całości, także przy suwaku na 100%. */
@@ -10,6 +12,8 @@ export class Sound {
   private master!: GainNode;
   private ambientGain!: GainNode;
   private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly shapes = new Map<string, Float32Array>();
+  private quacked = -Infinity;
   private readonly last = { quack: -1, splash: -1 };
   private volume = 0.7;
   private ambient = true;
@@ -51,23 +55,31 @@ export class Sound {
     this.ambientGain.gain.value = ambient ? 0.45 : 0;
   }
 
-  quack(): void {
-    this.play('quack', QUACKS, 0.55, 0.92, 1.12);
+  /** Kwaknięcie jednej kaczki; `null`, gdy przed chwilą odezwała się inna. Przebieg dzioba działa też bez dźwięku. */
+  quack(gain = 0.55): Voice | null {
+    const now = performance.now() / 1000;
+    if (now - this.quacked < GAP.quack) return null;
+    this.quacked = now;
+    const played = this.play('quack', QUACKS, gain, 0.92, 1.12);
+    return played ? new Voice(this.shapes.get(played.name), played.tempo, this.context!.outputLatency || 0) : new Voice();
   }
 
   splash(gain = 0.4): void {
     this.play('splash', SPLASHES, gain, 0.9, 1.15);
   }
 
-  private play(kind: keyof typeof GAP, names: string[], gain: number, slow: number, fast: number): void {
+  private play(kind: keyof typeof GAP, names: string[], gain: number, slow: number, fast: number): { name: string; tempo: number } | null {
     const context = this.context;
-    if (!context || context.state !== 'running' || context.currentTime - this.last[kind] < GAP[kind]) return;
-    const buffer = this.buffers.get(names[Math.floor(Math.random() * names.length)]);
-    if (!buffer) return;
+    if (!context || context.state !== 'running' || context.currentTime - this.last[kind] < GAP[kind]) return null;
+    const name = names[Math.floor(Math.random() * names.length)]!;
+    const buffer = this.buffers.get(name);
+    if (!buffer) return null;
     this.last[kind] = context.currentTime;
-    const source = new AudioBufferSourceNode(context, { buffer, playbackRate: slow + Math.random() * (fast - slow) });
+    const tempo = slow + Math.random() * (fast - slow);
+    const source = new AudioBufferSourceNode(context, { buffer, playbackRate: tempo });
     source.connect(new GainNode(context, { gain })).connect(this.master);
     source.start();
+    return { name, tempo };
   }
 
   private async load(): Promise<void> {
@@ -77,6 +89,7 @@ export class Sound {
         const response = await fetch(`assets/audio/${name}.mp3`);
         const buffer = await context.decodeAudioData(await response.arrayBuffer());
         this.buffers.set(name, buffer);
+        if (QUACKS.includes(name)) this.shapes.set(name, opening(buffer.getChannelData(0), buffer.sampleRate));
         if (name === 'ambient') {
           const source = new AudioBufferSourceNode(context, { buffer, loop: true });
           source.connect(this.ambientGain);

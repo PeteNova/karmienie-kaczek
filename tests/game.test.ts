@@ -15,6 +15,7 @@ import { BEATS, nextRise, type Beats } from '../src/game/rise.ts';
 import { gapBetween, hullGap } from '../src/game/bump.ts';
 import { CHARACTERS, Turns } from '../src/game/character.ts';
 import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
+import { opening, Voice } from '../src/audio/voice.ts';
 import { Demo, DEMO_AFTER, DEMO_EVERY } from '../src/game/demo.ts';
 import { MIN_SCALE, Quality } from '../src/game/quality.ts';
 import { DEFAULTS, sanitize } from '../src/ui/settings.ts';
@@ -1109,4 +1110,20 @@ test('patyczki płyną i obracają się każdy po swojemu, zostają przy brzegu 
   assert.ok(Math.min(...moved) > 0.02 && Math.max(...moved) < 0.4, `przesunięcia ${moved}`);
   assert.ok(Math.min(...turned) > 0.08, `obroty ${turned}`);
   assert.ok(uneven > 0.03, `ruszają się jednakowo: ${uneven}`);
+});
+
+test('dziób otwiera się na każde „kwa” i zamyka po nim', () => {
+  // Dwa „kwa” po 0,15 s, przed nimi i między nimi cichy szum.
+  const rate = 8000;
+  const loud = (t: number) => (t > 0.1 && t < 0.25) || (t > 0.45 && t < 0.6);
+  const samples = Float32Array.from({ length: rate * 0.7 }, (_, i) => Math.sin(i) * (loud(i / rate) ? 0.5 : 0.03));
+  const voice = new Voice(opening(samples, rate));
+  const seen: number[] = [];
+  for (let open = voice.update(0.01); open !== null; open = voice.update(0.01)) seen.push(open);
+  const at = (t: number) => seen[Math.round(t * 100)]!;
+  assert.ok(at(0.05) < 0.02, 'przed głosem zamknięty');
+  assert.ok(at(0.23) > 0.9 && at(0.58) > 0.9, 'na oba „kwa” szeroko');
+  assert.ok(at(0.43) < 0.1, 'między nimi przymknięty');
+  assert.ok(seen.at(-1)! < 0.02, 'na końcu zamknięty');
+  assert.ok(seen.every((v, i) => i === 0 || Math.abs(v - seen[i - 1]!) < 0.35), 'bez skoku');
 });
