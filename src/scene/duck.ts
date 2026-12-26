@@ -191,6 +191,8 @@ export class DuckView {
   /** Kopie siatek rysowane pod wodą: nie mogą trafić do odbicia. */
   readonly sunken: THREE.Object3D[] = [];
   private readonly legs: { hip: Joint; foot: Joint }[] = [];
+  /** Staw skokowy i palce: ma je tylko model z dodatkowymi stawami (Duck Anatomy). */
+  private readonly toes: { ankle: Joint; joints: Joint[] }[] = [];
   /** Zwisające płetwy: kąt pod poziomem (rad), jego prędkość oraz położenie, prędkość i przyspieszenie stawu. */
   private readonly webs = [0, 1].map(() => ({ angle: Math.PI / 2, speed: 0, at: new THREE.Vector3(), pace: new THREE.Vector3(), jerk: new THREE.Vector3() }));
   private readonly tip = new THREE.Object3D();
@@ -319,6 +321,11 @@ export class DuckView {
     this.wash = this.rigged ? new WingWash(model) : null;
     this.bones = { neck1: joint('neck1'), neck2: joint('neck2'), head: joint('head'), tail: joint('tail') };
     for (const side of ['L', 'R']) this.legs.push({ hip: joint(`leg${side}`), foot: joint(`foot${side}`) });
+    if (model.getObjectByName('skokL')) {
+      for (const side of ['L', 'R']) {
+        this.toes.push({ ankle: joint(`skok${side}`), joints: ['II', 'III', 'IV'].flatMap((t) => [joint(`palec${t}1${side}`), joint(`palec${t}2${side}`)]) });
+      }
+    }
     this.attachTip(model, skins[0]!);
     for (let o: THREE.Object3D | null = this.tip; o && o !== this.root; o = o.parent) this.tipChain.unshift(o);
     const [z, y] = config.mouth[0]!;
@@ -611,7 +618,14 @@ export class DuckView {
       // Płetwa: przy odepchnięciu zagarnia od przodu do tyłu, wraca wleczona palcami w tył.
       const stroke = pushing ? THREE.MathUtils.lerp(0.7, 2.3, ease) : THREE.MathUtils.lerp(2.3, 2.8, fold) - 1.6 * t ** 3;
       const hang = this.dangle(i, foot.bone, dt) - TOES + rear;
-      bend(foot, THREE.MathUtils.lerp(THREE.MathUtils.lerp(2.8, stroke, work), hang, stand) - swing);
+      // Przy powrocie nogi staw skokowy lekko się ugina, a palce podwijają; stopa nadrabia kąt stawu.
+      const tuck = fold * work * (1 - stand);
+      const own = this.toes[i];
+      if (own) {
+        bend(own.ankle, 0.25 * tuck);
+        for (const toe of own.joints) bend(toe, 0.45 * tuck);
+      }
+      bend(foot, THREE.MathUtils.lerp(THREE.MathUtils.lerp(2.8, stroke, work), hang, stand) - swing - (own ? 0.25 * tuck : 0));
       // Luźna płetwa jest trochę złożona.
       foot.bone.scale.x = THREE.MathUtils.lerp(0.35 + 0.75 * Math.min(1, power * 1.5) * work, 0.7, stand);
       // Wysoko wyniesiona kaczka prostuje nogi, żeby stopy zostały w wodzie.

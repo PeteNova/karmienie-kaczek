@@ -36,8 +36,8 @@ async function start(): Promise<void> {
   renderer.setClearColor(0x8fa3b0);
   document.body.prepend(renderer.domElement);
 
-  const [terrain, scenery, male, rigged, tree] = await Promise.all([
-    loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.rigged), loadTreeImage(),
+  const [terrain, scenery, male, rigged, anatomy, tree] = await Promise.all([
+    loadTerrain(4), loadScenery(), DuckView.load(DUCKS.male), DuckView.load(DUCKS.rigged), DuckView.load(DUCKS.anatomy), loadTreeImage(),
   ]);
   OBSTACLES.solid = [...scenery.solid, ...BANK_CIRCLES];
   OBSTACLES.twigs = scenery.twigs;
@@ -67,7 +67,7 @@ async function start(): Promise<void> {
   // Kolejność jak w Flock: trzy samice i dwa kaczory, każda kaczka trochę inna. Samice to model
   // z ruchomymi skrzydłami.
   const ducks = [
-    rigged({ size: 0.98, tint: [1.1, 1.06, 1.02] }),
+    anatomy({ size: 0.98, tint: [1.1, 1.06, 1.02] }),
     male({ size: 1, tint: [1.45, 1.45, 1.45], vivid: 1.7 }),
     rigged({ size: 0.95, tint: [1.0, 0.97, 0.95] }),
     male({ size: 0.97, tint: [1.5, 1.46, 1.44], vivid: 1.7 }),

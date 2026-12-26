@@ -22,7 +22,7 @@ export function trunkOf(root: THREE.Object3D, skins: readonly THREE.SkinnedMesh[
     for (let i = 0; i < skin.geometry.attributes.position!.count; i++) {
       let heaviest = 0;
       for (let k = 1; k < 4; k++) if (weights.getComponent(i, k) > weights.getComponent(i, heaviest)) heaviest = k;
-      if (/^(neck|head|leg|foot)/.test(skin.skeleton.bones[bones.getComponent(i, heaviest)]!.name)) continue;
+      if (/^(neck|head|leg|foot|piszczel|skok|palec|paluch|zuchwa)/.test(skin.skeleton.bones[bones.getComponent(i, heaviest)]!.name)) continue;
       skin.getVertexPosition(i, point).applyMatrix4(skin.matrixWorld);
       points.push(point.x, point.y, point.z);
     }
