@@ -10,7 +10,7 @@ import { IdleChoice } from '../src/game/idle.ts';
 import { LeafFall, LEAVES } from '../src/game/leaf-fall.ts';
 import { Bed, Pile, POOL, TOP } from '../src/game/pile.ts';
 import { DROPS, Spray } from '../src/game/spray.ts';
-import { leafAt, leafCurl, leafPath, TRACKS } from '../src/game/leaf-path.ts';
+import { diveAt, leafAt, leafCurl, leafPath, sinkHeight, TRACKS } from '../src/game/leaf-path.ts';
 import { BEATS, nextRise, type Beats } from '../src/game/rise.ts';
 import { gapBetween, hullGap } from '../src/game/bump.ts';
 import { CHARACTERS, Turns } from '../src/game/character.ts';
@@ -889,6 +889,21 @@ test('część liści jest prawie płaska, a część wyraźnie wygięta', () =>
   const bends = Array.from({ length: 400 }, () => Math.max(...leafCurl(random).map(Math.abs)));
   assert.ok(bends.filter((b) => b < 0.25).length > 120);
   assert.ok(bends.filter((b) => b > 0.4).length > 120);
+});
+
+test('nasiąknięty liść schodzi pod wodę płynnie, bez skoku na tafli', () => {
+  for (const rise of [0, 0.022, 0.044]) for (const tall of [0, 0.03, 0.06]) for (const floor of [-0.04, -0.6]) {
+    assert.equal(sinkHeight(0, rise, tall, floor), rise);
+    let before = rise;
+    for (let t = 1 / 60; t < 20; t += 1 / 60) {
+      const height = sinkHeight(t, rise, tall, floor);
+      assert.ok(height <= before && before - height < 0.003, `skok ${before - height} po ${t} s`);
+      before = height;
+    }
+    assert.equal(before, floor);
+  }
+  assert.equal(diveAt(0), 0);
+  assert.equal(diveAt(5), 1);
 });
 
 test('liście zwykle spadają po jednym, a co jakiś czas sypie się ich dużo', () => {

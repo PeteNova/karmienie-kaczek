@@ -138,6 +138,25 @@ export function leafPath(random: () => number, top: number, wind = 0): LeafPath 
   return path;
 }
 
+/** Przejście z tafli pod wodę (s) i dalsze opadanie na dno (m/s). */
+const DIVE = 1.4;
+const SINK = 0.055;
+
+/** Jak bardzo nasiąknięty liść już się zanurzył (0..1) po `t` sekundach tonięcia. */
+export const diveAt = (t: number) => {
+  const part = Math.min(1, Math.max(0, t / DIVE));
+  return part * part * (3 - 2 * part);
+};
+
+/**
+ * Wysokość tonącego liścia. Zaczyna tam, gdzie pływał (`rise`), łagodnie chowa pod taflę także wygięte brzegi (`tall`),
+ * a potem opada równo, aż do `floor`.
+ */
+export function sinkHeight(t: number, rise: number, tall: number, floor: number): number {
+  const way = SINK * (t - 1.6 * (1 - Math.exp(-t / 1.6)));
+  return Math.max(floor, rise - (rise + 0.006 + tall) * diveAt(t) - way);
+}
+
 /** Wygięcie liścia: wzdłuż x i z, skręcenie i fala na końcu; część liści jest prawie płaska, część mocno zwinięta. */
 export function leafCurl(random: () => number, strength = 1): [number, number, number, number] {
   const between = (a: number, b: number) => a + (b - a) * random();
