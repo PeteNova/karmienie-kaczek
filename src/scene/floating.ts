@@ -7,6 +7,7 @@ import { leafAt, leafCurl, leafPath, type LeafPath } from '../game/leaf-path.ts'
 import { keepOut, OBSTACLES, type Point } from '../game/pond.ts';
 import { restOn, spread } from '../game/spread.ts';
 import { GRADE_GLSL } from './grade.ts';
+import { leafGrow } from './bank.ts';
 import { seeded } from './random.ts';
 import { BED_SHADOW, SHADOW_TONE, type Bed } from './bed.ts';
 import { LIVE_LAYER, SUNKEN_LAYER } from './still.ts';
@@ -161,7 +162,7 @@ export async function loadFloating(bed: Bed, onLand: (at: Point) => void): Promi
       places.set([x, z, random() * Math.PI * 2, random() * Math.PI * 2], n * 4);
       // W głębi liście są trochę większe, żeby nie ginęły.
       const tile = tileOf(random(), random());
-      looks.set([(0.15 + 0.08 * random()) * sizeOf(tile) * (1 + Math.max(0, -z - 3) * 0.06), tile, 0.65 + 0.3 * random()], n * 4);
+      looks.set([(0.18 + 0.05 * random()) * sizeOf(tile) * leafGrow(z) * (1 + Math.max(0, -z - 3) * 0.06), tile, 0.65 + 0.3 * random()], n * 4);
       // Namoknięte liście są bardziej płaskie niż te, które dopiero spadają.
       bendLeaf(n, 0.6);
       n++;
@@ -340,7 +341,7 @@ export async function loadFloating(bed: Bed, onLand: (at: Point) => void): Promi
       path: leafPath(random, START, gust < 0.2 ? 0 : Math.min(1, gust * between(0.8, 1.15))),
     };
     const tile = tileOf(random(), random());
-    looks.set([between(0.17, 0.24) * sizeOf(tile), tile, between(0.68, 0.95)], i * 4);
+    looks.set([between(0.2, 0.24) * sizeOf(tile) * leafGrow(spot.z), tile, between(0.68, 0.95)], i * 4);
     bendLeaf(i, 1);
     const [across, along, twist] = [curls[i * 4]!, curls[i * 4 + 1]!, curls[i * 4 + 2]!].map(Math.abs) as [number, number, number];
     falling[slot]!.tall = looks[i * 4]! * 0.2 * (across + along + twist);

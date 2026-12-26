@@ -1,6 +1,6 @@
 // Zachowanie kaczki: pływanie (czasem zaciekawienie wiaderkiem) -> zauważenie -> podpłynięcie -> jedzenie -> radość.
 // Jedną kępkę dziobie; rozsypane płatki zbiera z powierzchni, płynąc powoli z dziobem na wodzie.
-import { gapBetween } from './bump.ts';
+import { gapBetween, type Outline } from './bump.ts';
 import { CHARACTERS, type Character } from './character.ts';
 import type { Food, Grain } from './food.ts';
 import type { Back, Carrier, Spot } from './perch.ts';
@@ -107,6 +107,7 @@ const smooth = (v: number) => {
 
 export class DuckBrain implements Carrier {
   back: Back | null = null;
+  outline: Outline | null = null;
   readonly tilt = { pitch: 0, roll: 0 };
   /** Na ile kadłub wyszedł z wody przy podrywaniu się (0 = pływa, 1 = nad taflą); ustawia widok kaczki. */
   lift = 0;

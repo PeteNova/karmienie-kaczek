@@ -957,6 +957,34 @@ test('kadłub rozsuwa karmę na wodzie, a tę przed dziobem zostawia', () => {
   assert.ok(new Set(flakes.map((f) => f.target.x.toFixed(3) + f.target.z.toFixed(3))).size > 9, 'nie zbijają się w jedno miejsce');
 });
 
+test('stojąca kaczka nie odsuwa karmy leżącej przy burcie, a płynąca rozchyla ją piersią i zostawia za sobą', () => {
+  const lay = () => {
+    const food = new Food(() => 0.01);
+    const flakes = [0.2, 0.24].flatMap((x) => [-0.2, 0, 0.1].flatMap((z) => [-x, x].map((u) => drop(food, { x: u, z: -0.7 + z }))));
+    fall(food, [], 1);
+    return { food, flakes };
+  };
+  const still = lay();
+  const duck = { ...sitting(), position: { x: 0, z: -0.7 }, heading: 0, speed: 0, moved: { x: 0, z: 0 } };
+  duck.back = null;
+  const before = still.flakes.map((f) => ({ ...f.target }));
+  for (let i = 0; i < 120; i++) still.food.update(1 / 60, () => {}, [duck]);
+  assert.deepEqual(still.flakes.map((f) => ({ ...f.target })), before);
+  // Przy piersi kadłub jest węższy niż w środku.
+  assert.ok(hullGap(duck, { x: 0.15, z: -0.7 + 0.2 }) > 0.04 && hullGap(duck, { x: 0.15, z: -0.7 }) < 0);
+
+  const { food, flakes } = lay();
+  duck.position.z = -1.6;
+  duck.moved.z = duck.speed = 0.3;
+  for (let i = 0; i < 60 * 6; i++) {
+    duck.position.z += 0.3 / 60;
+    food.update(1 / 60, () => {}, [duck]);
+    for (const f of flakes) assert.ok(hullGap(duck, f.target) > -0.005, 'w kadłubie');
+  }
+  // Rozchodzą się trochę, ale nie wyrastają w szeroki pas i nie jadą z kaczką.
+  for (const [i, f] of flakes.entries()) assert.ok(Math.hypot(f.target.x - before[i]!.x, f.target.z - before[i]!.z) < 0.16, `${JSON.stringify(f.target)}`);
+});
+
 test('dwie kaczki nie zaczynają tego samego ruchu prawie naraz', () => {
   const turns = new Turns(3);
   assert.ok(turns.take('stretch', 10));

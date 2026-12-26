@@ -1,5 +1,6 @@
 // Kształt grzbietu kaczki dla płatków: siatka wysokości zdjęta raz z modelu, widzianego z góry.
 import * as THREE from 'three';
+import { Outline } from '../game/bump.ts';
 import { Back } from '../game/perch.ts';
 
 const CELL = 0.03;
@@ -27,6 +28,52 @@ export function trunkOf(root: THREE.Object3D, skins: readonly THREE.SkinnedMesh[
     }
   }
   return new Float32Array(points);
+}
+
+const SLICE = 0.02;
+/**
+ * Obrys kadłuba na linii wody: połowa szerokości co 2 cm, od kupra do piersi. `root` stoi jak w `backOf`.
+ * Strony modelu trochę się różnią (kaczor ma skręcony ogon), więc bierzemy ich średnią.
+ */
+export function waterlineOf(root: THREE.Object3D, skins: readonly THREE.SkinnedMesh[]): Outline {
+  root.updateMatrixWorld(true);
+  const rows = Math.round((2 * HALF_V) / SLICE) + 1;
+  const left = new Float32Array(rows), right = new Float32Array(rows);
+  const point = new THREE.Vector3();
+  for (const skin of skins) {
+    const count = skin.geometry.attributes.position!.count;
+    const points = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) skin.getVertexPosition(i, point).applyMatrix4(skin.matrixWorld).toArray(points, i * 3);
+    const index = skin.geometry.index;
+    const total = index ? index.count : count;
+    for (let t = 0; t + 2 < total; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const a = (index ? index.getX(t + k) : t + k) * 3, b = (index ? index.getX(t + (k + 1) % 3) : t + (k + 1) % 3) * 3;
+        const ya = points[a + 1]!, yb = points[b + 1]!;
+        if (ya * yb >= 0) continue;
+        const s = ya / (ya - yb);
+        const u = points[a]! + (points[b]! - points[a]!) * s;
+        const row = Math.round((points[a + 2]! + (points[b + 2]! - points[a + 2]!) * s + HALF_V) / SLICE);
+        if (row < 0 || row >= rows) continue;
+        left[row] = Math.max(left[row]!, u);
+        right[row] = Math.max(right[row]!, -u);
+      }
+    }
+  }
+  const widths = Array.from(left, (w, i) => (w + right[i]!) / 2);
+  const middle = Math.round(HALF_V / SLICE);
+  let from = middle, to = middle;
+  while (from > 0 && widths[from - 1]! > 0.015) from--;
+  while (to < rows - 1 && widths[to + 1]! > 0.015) to++;
+  // Kadłub ma jedno najszersze miejsce; szczelina w siatce między skrzydłem a bokiem to nie wcięcie.
+  const ahead = widths.map((_, i) => Math.max(...widths.slice(i, Math.max(i, to) + 1)));
+  for (let i = from, most = 0; i <= to; i++) {
+    most = Math.max(most, widths[i]!);
+    widths[i] = Math.min(most, ahead[i]!);
+  }
+  const smooth: number[] = [];
+  for (let i = from; i <= to; i++) smooth.push((widths[Math.max(from, i - 1)]! + 2 * widths[i]! + widths[Math.min(to, i + 1)]!) / 4);
+  return new Outline(from * SLICE - HALF_V, SLICE, smooth);
 }
 
 /** `root` stoi w początku układu i nie jest obrócony, więc jego świat to układ kaczki. */

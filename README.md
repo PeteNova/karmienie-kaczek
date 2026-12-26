@@ -83,7 +83,7 @@ Najjaśniejsze wzory z atlasu (pola 0, 3, 6 i 7) są pominięte, bo w słońcu w
 
 Płatki, które spadną na kaczkę, leżą na grzbiecie i z czasem się zsuwają (`src/game/perch.ts`).
 Gdy uzbiera się ich więcej, kaczka najpierw próbuje się lekko otrząsnąć, a gdy płatki nie spadną (albo przy dużym zasypaniu), samica wstaje lekko do pionu i strzepuje je skrzydłami. Od czasu do czasu jedna z kaczek podpływa bez zwłoki i jednym szybkim, dokładnym dziobnięciem zdejmuje płatek z cudzego grzbietu (z góry albo płasko, przekręcając lekko głowę na bok). Gdy tamta kaczka akurat odpłynie, dziób chybia, a chętna przyspiesza za uciekającym płatkiem albo się cofa.
-Pływającą karmę rozsuwa kadłub: płatki nie wchodzą w kaczkę, tylko ją opływają (`part` w `src/game/food.ts`).
+Pływającą karmę rozsuwa kadłub: płatki dotykają prawdziwego obrysu na linii wody, zmierzonego na modelu każdej kaczki (`waterlineOf` w `src/scene/back.ts`). Przy stojącej kaczce leżą tuż przy piórach, a płynąca rozpycha je piersią i ściąga za kuprem (`part` w `src/game/food.ts`).
 
 ## Zachowanie kaczek
 

@@ -56,6 +56,9 @@ export function raised(x: number, z: number): number {
   return Math.max(bank(x, z), around, edge);
 }
 
+/** Za spadem dna perspektywa zmniejsza liście, więc od linii lewego głazu w głąb są większe niż na pierwszym planie. */
+export const leafGrow = (z: number) => 1 + 0.3 * (1 - smooth(1.5, 2.1, z));
+
 /** Kółka tam, gdzie jest za płytko na kaczkę. */
 export const BANK_CIRCLES: Circle[] = [];
 for (let x = -4.3; x <= -1.4; x += 0.14) {

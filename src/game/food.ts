@@ -1,7 +1,7 @@
 // Ziarna poza kubkiem: spadające i pływające. Stała pula, więc w czasie gry nic nie powstaje.
 import { hit, ride, type Carrier, type Launch } from './perch.ts';
 import type { Perch } from './perch.ts';
-import { KEEL, pushOut } from './bump.ts';
+import { hullReach, shoreOf } from './bump.ts';
 import { aim, clampToView, driftTo, OBSTACLES, type Point } from './pond.ts';
 
 export const MAX_GRAINS = 2880;
@@ -12,7 +12,9 @@ export const BACK_REACH = 2.2;
 /** Ziarna, które wpadają bliżej siebie i prawie naraz, robią jeden krąg. */
 const MERGE = 0.2;
 const MERGE_TIME = 0.15;
-const REACHED = KEEL.r + 0.154; // m od grzbietu: dalej kadłub nie odsuwa żadnego płatka
+/** Woda poruszona kadłubem: dalej od burty (m) nie rusza płatków, a w głąb słabnie tak szybko. */
+const STIRRED = 0.12;
+const STIR_FADE = 0.045;
 export const MAX_SPLASHES = 3; // kręgów na klatkę
 
 export interface Vec3 { x: number; y: number; z: number }
@@ -117,7 +119,8 @@ export class Food {
   readonly pellets: Grain[] = [];
   readonly slots: readonly Grain[];
   /** Miejsca w puli, które widok musi przepisać; `version` rośnie przy każdej zmianie. */
-  private turn = 0; // które płatki są teraz łagodnie odsuwane
+  private readonly shore = { gap: 0, x: 0, z: 0 };
+  private turn = 0; // które płatki niesie teraz woda przy kadłubie
   readonly changed = new Uint8Array(MAX_GRAINS);
   version = 0;
   time = 0;
@@ -305,30 +308,45 @@ export class Food {
     return !!((across(0.012, 0) && across(0, 0.006)) || (across(0, 0.012) && across(0.006, 0)));
   }
 
-  /** Kadłuby rozsuwają pływającą karmę: opływa kaczkę, a ta przed dziobem zostaje na swoim miejscu. */
+  /**
+   * Płatek dotyka dopiero prawdziwej burty. Dalej niesie go tylko woda, którą płynąca kaczka rozpycha
+   * piersią i która zamyka się za kuprem; przy stojącej płatki leżą tam, gdzie były.
+   */
   private part(dt: number, ducks: readonly Carrier[]): void {
     this.turn = (this.turn + 1) % 4;
+    const { shore } = this;
     for (const duck of ducks) {
       const { x, z } = duck.position;
+      const { x: vx, z: vz } = duck.moved;
+      const near = (hullReach(duck) + STIRRED) ** 2;
+      const moving = Math.hypot(vx, vz) > 0.01;
       const fx = Math.sin(duck.heading), fz = Math.cos(duck.heading);
-      const soft = Math.min(1, 4 * dt * (0.8 + 5 * Math.abs(duck.speed)));
       for (const grain of this.pellets) {
         const at = grain.target;
         const dx = at.x - x, dz = at.z - z;
-        if (!grain.landed || dx > 0.6 || dx < -0.6 || dz > 0.6 || dz < -0.6) continue;
-        const along = Math.min(KEEL.to, Math.max(KEEL.from, dx * fx + dz * fz));
-        const far = (dx - fx * along) ** 2 + (dz - fz * along) ** 2;
-        if (far >= REACHED ** 2) continue;
-        const gap = Math.sqrt(far) - KEEL.r;
-        // Zetknięcie rozsuwa od razu, a łagodne odsuwanie na wodzie wystarczy liczyć co czwarty krok.
-        if (gap >= 0 && grain.slot % 4 !== this.turn) continue;
-        // Fala od kadłuba odsuwa każdy płatek na inną odległość, więc przy burcie nie układają się w sznurek.
+        if (!grain.landed || dx * dx + dz * dz > near) continue;
+        shoreOf(duck, at, shore, fx, fz);
+        const stirred = moving && shore.gap < STIRRED && grain.slot % 4 === this.turn; // ruch wody wystarczy liczyć co czwarty krok
+        if (!stirred && shore.gap > 0.018) continue;
+        // Płatki są różnej wielkości i nachodzą na siebie, więc przy burcie nie układają się w sznurek.
         const share = ((grain.slot * 37) % 101) / 100;
-        const wanted = 0.004 + 0.15 * share * share;
-        const deep = wanted - gap;
-        if (deep <= 0.001) continue;
-        const free = pushOut(duck, at, Math.max(deep - wanted, deep * (gap >= 0 ? soft : soft / 4)));
-        this.move(grain, free);
+        const deep = 0.002 + 0.016 * share * share - shore.gap;
+        let ox = 0, oz = 0;
+        if (deep > 0.0005) {
+          // Z kadłuba wychodzi od razu, a resztę odstępu nabiera łagodnie.
+          const by = Math.max(-shore.gap, deep * Math.min(1, 5 * dt));
+          ox = shore.x * by;
+          oz = shore.z * by;
+        }
+        if (stirred) {
+          const fade = Math.exp(-Math.max(0, shore.gap) / STIR_FADE) * (1 - Math.max(0, shore.gap) / STIRRED);
+          const facing = vx * shore.x + vz * shore.z;
+          const push = facing * (facing > 0 ? 0.9 : 0.6) * fade * 4 * dt;
+          const drag = 0.15 * fade * fade * 4 * dt; // cienka warstwa wody płynie razem z kaczką
+          ox += shore.x * push + vx * drag;
+          oz += shore.z * push + vz * drag;
+        }
+        if (ox || oz) this.move(grain, { x: at.x + ox, z: at.z + oz });
       }
     }
   }

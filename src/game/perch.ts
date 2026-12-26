@@ -1,5 +1,6 @@
 // Płatki na kaczce: leżą na piórach, zsuwają się ze stromizn i przy szarpnięciach, spadają. Sama fizyka.
 // Układ kaczki: u w bok (w jej lewo), v do przodu, wysokość liczona od tafli.
+import type { Outline } from './bump.ts';
 import type { Point } from './pond.ts';
 
 const G = 9.81;
@@ -75,6 +76,10 @@ export interface Carrier {
   /** Jak naprawdę się przesuwa (m/s), razem ze spychaniem przez inne. */
   moved: Point;
   back: Back | null;
+  /** Obrys na linii wody, ustawia widok. */
+  outline: Outline | null;
+  /** Na ile kadłub wyszedł z wody (0..1). */
+  lift: number;
   /** Przechył całej kaczki (rad), ustawia widok. */
   tilt: { pitch: number; roll: number };
   /** Otrzepuje się, macha skrzydłami albo czyści pióra. */

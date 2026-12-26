@@ -7,7 +7,8 @@ import type { DuckBrain, DuckState } from '../game/duck-brain.ts';
 import { BEATS, nextRise, type Beats, type Rise, longer, SITS } from '../game/rise.ts';
 import { canDive } from '../game/pond.ts';
 import type { Back } from '../game/perch.ts';
-import { backOf, trunkOf } from './back.ts';
+import { backOf, trunkOf, waterlineOf } from './back.ts';
+import type { Outline } from '../game/bump.ts';
 import { splitFolded, type Covers } from './folded.ts';
 import { loadWings, Wings, type WingSet } from './wings.ts';
 import { FLAP_TIME, NECK, PECK_REACH, SHAKE_TIME, WINGS, WING_ROOM } from '../game/duck-brain.ts';
@@ -205,6 +206,7 @@ export class DuckView {
   private current: THREE.AnimationAction;
   /** Kształt grzbietu dla płatków; liczony raz. */
   private readonly back: Back;
+  private readonly outline: Outline;
   private readonly headAt = { x: 0, y: 0, z: 0 };
   private readonly wings: Wings | null = null;
   private readonly rigged: boolean;
@@ -348,6 +350,7 @@ export class DuckView {
     this.current.time = Math.random() * 2;
     this.mixer.update(0);
     this.back = backOf(this.root, skins);
+    this.outline = waterlineOf(this.root, skins);
     this.mixer.addEventListener('finished', ({ action }) => {
       if (action === this.current) this.play('swim'); // dogasająca poprzednia nie przerywa nowej
     });
@@ -1102,6 +1105,7 @@ export class DuckView {
   /** Podaje grze to, czego potrzebują płatki na grzbiecie. */
   private carry(brain: DuckBrain): void {
     brain.back = this.back;
+    brain.outline = this.outline;
     brain.tilt.pitch = this.pose.rotation.x;
     brain.tilt.roll = this.pose.rotation.z;
     // Przy strzepywaniu płatki lecą dopiero, gdy ciało już się trzęsie; machanie skrzydłami strąca mocniej niż samo otrząśnięcie.

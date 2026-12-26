@@ -36,12 +36,12 @@ function tips(source: THREE.BufferGeometry, cut: number) {
   return [...groups.values()].sort((a, b) => b.length - a.length);
 }
 
-// Nanos pod lewym głazem, w dolnym rogu kadru. Dla każdego z czterech kształtów: x, z, obrót i skala.
+// Stos naniesiony w sam róg kadru, między głaz a kępę trawy. Dla każdego z czterech kształtów: x, z, obrót, skala i warstwa.
 const layout = [
-  [[-1.0, 2.1, 1.25, 1.7], [-1.42, 2.26, 1.9, 1.35]],
-  [[-0.72, 2.12, 2.3, 1.5], [-1.12, 2.33, 1.0, 1.4]],
-  [[-1.12, 2.24, 0.6, 1.9], [-0.86, 2.05, 2.7, 1.95], [-0.55, 2.06, 1.5, 1.7], [-1.24, 2.16, 0.3, 1.75]],
-  [[-1.04, 2.02, 2.2, 1.85], [-0.62, 2.21, 1.2, 1.75], [-0.88, 2.22, 0.5, 2], [-1.3, 2.08, 2.5, 1.7]],
+  [[-1.8, 2.09, 1.35, 1.45, 0], [-1.94, 1.98, 0.75, 1.25, 1]],
+  [[-1.76, 2.12, 1.9, 1.35, 1], [-1.9, 2.1, 2.3, 1.25, 2]],
+  [[-1.98, 1.9, 0.5, 1.65, 0], [-1.75, 2.08, 2.6, 1.6, 2], [-2.13, 1.86, 1.0, 1.6, 0], [-2.04, 2.0, 1.6, 1.6, 2]],
+  [[-1.88, 2.0, 1.1, 1.75, 2], [-2.06, 1.84, 2.2, 1.65, 1], [-1.84, 2.15, 1.7, 1.8, 1], [-2.0, 2.06, 2.9, 1.6, 0]],
 ] as const;
 
 export function floatingTwigs(scenery: THREE.Group, rocks: readonly Circle[]) {
@@ -89,9 +89,9 @@ export function floatingTwigs(scenery: THREE.Group, rocks: readonly Circle[]) {
     mesh.userData.drifting = true;
     mesh.userData.physics = true;
     scenery.add(mesh);
-    for (const [slot, [x, z, turn, scale]] of rows.entries()) {
+    for (const [slot, [x, z, turn, scale, layer]] of rows.entries()) {
       // Rozwidlenia są ażurowe, więc drobne patyczki mogą wsunąć się między ich odnogi.
-      sticks.push({ x, z, turn, half: (size.z / 2) * scale * 0.92, thick: (size.x / 2) * scale * (part < 2 ? 0.4 : 0.6) });
+      sticks.push({ x, z, turn, half: (size.z / 2) * scale * 0.92, thick: (size.x / 2) * scale * (part < 2 ? 0.4 : 0.6), layer });
       models.push({ mesh, slot, local: new THREE.Matrix4().makeScale(scale, scale, scale).multiply(flat) });
       mesh.setColorAt(slot, new THREE.Color(1.35, 1.2, 1.02));
     }
@@ -112,7 +112,7 @@ export function floatingTwigs(scenery: THREE.Group, rocks: readonly Circle[]) {
       const tip = swell * 0.05 * Math.min(1, 0.1 / sticks[i]!.half);
       angles.set(tip * (Math.cos(chop) + 0.4 * Math.cos(wave)), turn, tip * 0.6 * Math.sin(wave + i), 'YXZ');
       matrix.makeRotationFromEuler(angles)
-        .setPosition(x, 0.008 + swell * 0.0025 * (Math.sin(chop) + 0.7 * Math.sin(wave)), z)
+        .setPosition(x, 0.008 + sticks[i]!.layer! * 0.012 + swell * 0.0025 * (Math.sin(chop) + 0.7 * Math.sin(wave)), z)
         .multiply(local);
       mesh.setMatrixAt(slot, matrix);
       mesh.instanceMatrix.needsUpdate = true;

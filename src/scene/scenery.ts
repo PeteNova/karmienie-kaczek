@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GRADE_GLSL } from './grade.ts';
-import { LEFT_ROCK, raised, ROCK_SHADOW_GLSL } from './bank.ts';
+import { leafGrow, LEFT_ROCK, raised, ROCK_SHADOW_GLSL } from './bank.ts';
 import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
 import { deepen, sunk } from './terrain.ts';
@@ -391,6 +391,7 @@ export async function loadScenery(): Promise<Scenery> {
       // Liście z dawnego brzegu w głębi znikają razem z nim.
       if (source.name.startsWith('leaf') && row[2]! < FAR_SHORE) continue;
       // Na podniesionym dnie trawa i kamyki stoją na jego wierzchu; żaden kamyk nie wystaje nad wodę.
+      if (source.name.startsWith('leaf')) for (const k of [7, 8, 9]) row[k]! *= leafGrow(row[2]!);
       const shallow = raised(row[0]!, row[2]!);
       if (source.name.startsWith('tuft')) row[1] = Math.max(row[1]!, shallow - 0.025);
       // Kamyk siada na podniesionym dnie do połowy zagrzebany; duży głębiej, żeby nie przebił tafli.

@@ -1,6 +1,6 @@
 // Patyczki unoszące się na płyciźnie. Każdy to sztywny pręt o dwóch końcach: prąd, kręgi i kaczki działają
 // na każdy koniec osobno (drift.ts), więc patyczek nie tylko płynie, ale i się obraca. Pręty nie wchodzą
-// w siebie ani w głazy.
+// w głazy ani w siebie, chyba że leżą w innych warstwach stosu: wtedy krzyżują się jeden nad drugim.
 import { Drift, type Swimmer } from './drift.ts';
 import type { Circle, Point } from './pond.ts';
 
@@ -8,6 +8,7 @@ export interface Stick extends Point {
   turn: number; // kierunek pręta: (sin, cos) w płaszczyźnie XZ
   half: number; // połowa długości
   thick: number; // połowa grubości
+  layer?: number; // warstwa stosu
 }
 
 /** Wiry prądu przy brzegu: kierunek i gęstość (rad/m), tempo (rad/s), faza, prędkość (m/s). */
@@ -140,6 +141,7 @@ export class Twigs {
     const { sticks } = this;
     for (let i = 0; i < sticks.length; i++) {
       for (let j = i + 1; j < sticks.length; j++) {
+        if (sticks[i]!.layer !== sticks[j]!.layer) continue;
         const a = this.pose(i), b = this.pose(j);
         const reach = sticks[i]!.thick + sticks[j]!.thick;
         if (Math.hypot(a.x - b.x, a.z - b.z) > reach + sticks[i]!.half + sticks[j]!.half) continue;
