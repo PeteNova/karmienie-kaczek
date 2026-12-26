@@ -1,4 +1,4 @@
-// Liście na stawie: pływające (przy brzegach, na otwartej wodzie tylko wyjątkowo) i mniej więcej co sekundę jeden
+// Liście na stawie: pływające (na początku tylko na pierwszym planie) i mniej więcej co sekundę jeden
 // spadający, który zostawia krąg, chwilę pływa i tonie.
 import * as THREE from 'three';
 import { Drift, type Swimmer } from '../game/drift.ts';
@@ -13,11 +13,7 @@ import { EYE } from './view.ts';
 
 /** Skupiska odczytane z art/images/scene_2.jpeg (2576x1449): środek, rozrzut i liczba liści (mniej niż na zdjęciu). */
 const CLUSTERS: [px: number, py: number, rx: number, ry: number, count: number][] = [
-  // lewy brzeg
-  [130, 230, 130, 70, 7], [330, 250, 160, 60, 8], [180, 340, 170, 70, 7], [110, 460, 120, 90, 5], [220, 520, 110, 60, 3],
-  [290, 220, 150, 45, 5], [260, 360, 150, 45, 4], [300, 590, 60, 35, 2],
-  // prawy brzeg
-  [2150, 240, 170, 60, 6], [2330, 330, 140, 80, 6], [2430, 470, 130, 100, 4], [2220, 370, 130, 50, 4],
+  // przy prawej kępie trawy (bez skupisk z głębi zdjęcia: tamtego brzegu w scenie już nie ma)
   [2500, 900, 70, 70, 3], [2520, 1040, 50, 60, 4],
   // pierwszy plan
   [230, 960, 40, 25, 1], [320, 1030, 40, 25, 1], [530, 1230, 30, 20, 1], [200, 1270, 60, 40, 1], [710, 1310, 30, 20, 1],
@@ -231,13 +227,18 @@ export async function loadFloating(onLand: (at: Point) => void): Promise<Floatin
 
   const spawn = (slot: number, now: number) => {
     const i = total + slot;
-    // Liść spada przy brzegu, obok już leżących; na otwartą wodę trafia tylko wyjątkowo.
+    // Liść spada w głębi, gdziekolwiek na szerokości stawu, albo obok leżących na pierwszym planie;
+    // na otwartą wodę przed kaczkami trafia tylko wyjątkowo.
     const near = Math.floor(random() * total) * 4;
     const stray = random() < 0.03;
+    const z = between(-6.5, -3.2);
+    const wide = 0.3 + 0.75 * (EYE.z - z); // połowa szerokości kadru w tym miejscu
+    const spot = stray ? { x: between(-2, 2), z: between(-2.5, 0.5) }
+      : random() < 0.75 ? { x: between(-wide, wide), z }
+      : { x: places[near]! + between(-0.2, 0.2), z: places[near + 1]! + between(-0.2, 0.2) };
     falling[slot] = {
       born: now, landed: false,
-      x: stray ? between(-2, 2) : places[near]! + between(-0.2, 0.2),
-      z: stray ? between(-2.5, 0.5) : places[near + 1]! + between(-0.2, 0.2), turn: between(0, Math.PI * 2),
+      x: spot.x, z: spot.z, turn: between(0, Math.PI * 2),
       order: 0, spin: between(-0.7, 0.7), way: between(0, Math.PI), swing: between(2.2, 3.4), reach: between(0.1, 0.24), speed: between(0.3, 0.45),
     };
     const tile = tileOf(random(), random());

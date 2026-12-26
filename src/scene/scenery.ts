@@ -269,6 +269,8 @@ export async function loadScenery(): Promise<Scenery> {
     const rows: number[] = [];
     for (let i = 0; i < placed.length; i += STRIDE) {
       const row = placed.slice(i, i + STRIDE);
+      // Liście z dawnego brzegu w głębi znikają razem z nim.
+      if (source.name.startsWith('leaf') && row[2]! < FAR_SHORE) continue;
       // Na podniesionym dnie trawa i kamyki stoją na jego wierzchu; żaden kamyk nie wystaje nad wodę.
       const shallow = raised(row[0]!, row[2]!);
       if (source.name.startsWith('tuft')) row[1] = Math.max(row[1]!, shallow - 0.025);
