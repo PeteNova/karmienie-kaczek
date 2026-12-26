@@ -4,9 +4,10 @@ import { gapBetween, type Outline } from './bump.ts';
 import { CHARACTERS, type Character } from './character.ts';
 import type { Food, Grain } from './food.ts';
 import type { Back, Carrier, Spot } from './perch.ts';
-import { BODY, POND, swimmable, type Point } from './pond.ts';
+import { canDive, BODY, POND, swimmable, type Point } from './pond.ts';
 import { Route } from './route.ts';
 
+export type Reaction = 'shake' | 'flap' | 'preen' | 'dive';
 export type DuckState = 'swim' | 'curious' | 'notice' | 'approach' | 'eat' | 'peck' | 'retreat' | 'skim' | 'happy' | 'shake';
 
 const BILL_REACH = 0.56;
@@ -44,21 +45,22 @@ const RETREAT = 0.8; // s
 /** Ta, z której wyjadają, stoi, ale co chwilę kawałek odpływa. */
 const STILL = { from: 2, to: 7 }; // s
 const STIR = { from: 0.7, to: 1.8 }; // s
-const SERVED_FOR = 12; // s: tyle najdłużej czeka spokojnie, aż inne wyjedzą
 /** Tyle miejsca (m) potrzeba, żeby otworzyć skrzydła i nikogo nimi nie dotknąć. */
 export const WING_ROOM = 1.12;
+/** Do strzepywania karmy wystarcza mniej: machającej inne ustępują z drogi (liczy stado). */
+export const SHRUG_ROOM = 0.75;
 /** Od tylu płatków na grzbiecie kaczka najpierw próbuje się otrząsnąć. */
-export const ITCH = 12;
+export const ITCH = 5;
 /** Gdy po lekkim otrząśnięciu zostaje co najmniej tyle płatków, wstaje lekko do pionu i macha skrzydłami. */
 export const STILL_ITCHY = 4;
 /** Przy większym zasypaniu od `least` czasem od razu macha, od `sure` zawsze. */
-export const FLAP_LOAD = { least: 72, sure: 240 };
+export const FLAP_LOAD = { least: 16, sure: 90 };
 export const flapChance = (flakes: number): number => smooth((flakes - FLAP_LOAD.least) / (FLAP_LOAD.sure - FLAP_LOAD.least));
 /** Skrzydła są wyłączone, dopóki nie powstanie ruchoma kaczka (osobny projekt); zostaje samo trzęsienie tułowiem. */
 export const WINGS: boolean = false;
 export const FLAP_TIME = 2.7; // s: trzęsienie tułowiem, potem stanięcie dęba i machanie skrzydłami
 export const SHAKE_TIME = WINGS ? FLAP_TIME : 1;
-const SHAKE_REST = 4; // s: przy ciągłym sypaniu nie trzęsie się bez przerwy
+const SHAKE_REST = 1.5; // s: przy ciągłym sypaniu nie trzęsie się bez przerwy
 /** Zbieranie z powierzchni: dziób leży na wodzie i przeczesuje ją na boki. */
 const SKIM_SPEED = 0.2; // m/s
 const UNDER = 0.32; // bliżej środka kaczki płatek jest pod piersią
@@ -128,10 +130,15 @@ export class DuckBrain implements Carrier {
   tipping = 0;
   /** Sekundy, przez które stoi w miejscu i czyści pióra (ustawia widok kaczki). */
   resting = 0;
+  /** s swobodnego odpływania w tył po machaniu skrzydłami: nie wiosłuje i nie skręca, niesie ją pęd. */
+  adrift = 0;
   /** Sekundy, przez które macha skrzydłami: nic jej wtedy nie odrywa (ustawia widok kaczki). */
   flapping = 0;
   /** Czy tym razem strzepuje karmę machaniem, a nie samym otrząśnięciem; potrafi to tylko kaczka z ruchomymi skrzydłami. */
   vigorous = false;
+  /** Czym pozbywa się karmy w stanie `shake`: otrząśnięcie, machanie, wyskubywanie z piór albo zanurzenie. */
+  reaction: Reaction = 'shake';
+  private again = false; // to już druga próba z rzędu
   /** Ile trwa otrzepywanie; kaczka z ruchomymi skrzydłami macha dłużej (ustawia widok kaczki). */
   shakeTime = SHAKE_TIME;
   /** Płynne schodzenie innym z drogi (liczy stado) i delikatny skręt omijający. */
@@ -184,11 +191,8 @@ export class DuckBrain implements Carrier {
   watching = false;
   /** Ustawiane przez stado: inna podpływa po karmę z jej grzbietu albo ją wyjada. */
   served = false;
-  /** Ustawiane przez stado: są inne kaczki, które mogą wyjeść jej karmę z grzbietu. */
-  company = false;
   /** Ustawiane przez stado: jak daleko jest najbliższa inna kaczka (m, od środka do środka). */
   room = Infinity;
-  private waited = 0; // s spokojnego czekania, aż wyjedzą
   /** Ustawiane przez ciekawość: dokąd podpłynąć i na co patrzeć. */
   interest: { spot: Point; look: Point; speed: number } | null = null;
   private wander: Point;
@@ -319,7 +323,8 @@ export class DuckBrain implements Carrier {
 
     this.flapping = Math.max(0, this.flapping - dt);
     this.peckWait = Math.max(0, this.peckWait - dt);
-    const free = this.flapping === 0 && this.escalate <= 0;
+    this.adrift = Math.max(0, this.adrift - dt);
+    const free = this.flapping === 0 && this.escalate <= 0 && this.adrift === 0;
     if (free && this.state === 'swim' && this.interest) this.set('curious');
     else if (this.state === 'curious' && !this.interest) this.set('swim');
     if (free && (this.state === 'swim' || this.state === 'curious') && this.wants(food)) this.set('notice');
@@ -328,7 +333,7 @@ export class DuckBrain implements Carrier {
     switch (this.state) {
       case 'swim': {
         this.resting -= dt;
-        if ((this.tipping -= dt) > 0 || this.resting > 0 || (this.escalate > 0 && this.room > WING_ROOM)) { this.cruise = 0; break; }
+        if ((this.tipping -= dt) > 0 || this.resting > 0 || this.adrift > 0 || (this.escalate > 0 && this.room > SHRUG_ROOM)) { this.cruise = 0; break; }
         // Pozwala wyjeść karmę ze swojego grzbietu: stoi.
         if (this.served) {
           if ((this.still -= dt) > 0) { this.cruise = 0; break; }
@@ -469,10 +474,11 @@ export class DuckBrain implements Carrier {
       }
       case 'shake': {
         this.cruise = 0;
+        this.tipping = Math.max(0, this.tipping - dt);
         if (this.stateTime < this.shakeTime) break;
         const left = food.countOn(this);
-        if (!this.vigorous && left >= STILL_ITCHY) {
-          // Lekkie otrząśnięcie nie pomogło: chwila przerwy i wstaje lekko do pionu z machaniem skrzydłami.
+        if (!this.vigorous && !this.again && left >= STILL_ITCHY) {
+          // Nie pomogło: chwila przerwy i macha skrzydłami, a w tłoku próbuje czegoś innego.
           this.escalate = 0.35;
           this.rested = 0;
           this.patience = null;
@@ -481,16 +487,17 @@ export class DuckBrain implements Carrier {
         }
         this.escalate = 0;
         this.vigorous = false;
+        this.again = false;
         this.rested = SHAKE_REST;
         this.patience = null;
-        this.set(food.hasFor(this) ? 'notice' : 'swim');
+        this.set(food.hasFor(this) && this.adrift === 0 ? 'notice' : 'swim');
         break;
       }
     }
     if (!this.jab) this.poise = Math.max(0, this.poise - dt * 4);
     this.lean(dt);
     // Delikatny skręt omijający inne kaczki, żeby zakręcała wokół nich zamiast ślizgać się bokiem.
-    const moving = this.state === 'swim' || this.state === 'approach' || this.state === 'curious' || this.state === 'notice';
+    const moving = this.adrift === 0 && (this.state === 'swim' || this.state === 'approach' || this.state === 'curious' || this.state === 'notice');
     const steering = moving ? this.steer + this.passing : 0;
     // Przy małej prędkości wystarczy spokojny obrót na wodzie.
     const turnRate = moving && !this.beside ? 0.85 + (MAX_TURN - 0.85) * smooth(Math.abs(this.speed) / 0.34) : MAX_TURN;
@@ -521,31 +528,37 @@ export class DuckBrain implements Carrier {
     if (this.state === 'shake') return;
     const load = food.countOn(this);
     if (this.escalate > 0) {
-      if (load < STILL_ITCHY) { this.escalate = 0; return; }
+      if (load < STILL_ITCHY) { this.escalate = 0; this.again = false; return; }
       this.escalate = Math.max(0, this.escalate - dt);
       if (!this.escalate && this.state !== 'eat' && this.state !== 'peck' && this.tipping <= 0) {
-        if (this.room > WING_ROOM) {
-          this.vigorous = true;
-          this.set('shake');
-        } else {
-          // Zbyt ciasno na skrzydła: chwilę poczeka, zanim spróbuje znowu.
-          this.escalate = 0.4;
-        }
+        this.again = true;
+        this.react(this.room > SHRUG_ROOM ? 'flap' : this.quiet());
       }
       return;
     }
-    if (load < ITCH) {
-      this.patience = null;
-      this.waited = 0;
-    } else if (this.patience === null) this.patience = (0.4 + this.random() * 1.2) * (this.company ? 3 : 1); // inne mogą zdążyć podpłynąć
-    else if (this.served && this.waited < SERVED_FOR) this.waited += dt;
+    // Reaguje od razu, gdy karma na niej wyląduje: tylko ułamek sekundy, i nie w pół kęsa.
+    if (load < ITCH) this.patience = null;
+    else if (this.patience === null) this.patience = 0.15 + this.random() * 0.3;
     else {
       this.patience = Math.max(0, this.patience - dt);
       if (!this.patience && this.rested <= 0 && this.state !== 'eat' && this.state !== 'peck' && this.tipping <= 0) {
-        this.vigorous = this.room > WING_ROOM && this.random() < flapChance(load);
-        this.set('shake');
+        this.react(this.room > SHRUG_ROOM && this.random() < flapChance(load) ? 'flap' : this.quiet());
       }
     }
+  }
+
+  /** Reakcja bez skrzydeł, losowana: najczęściej otrząśnięcie, czasem skubanie piór albo zanurzenie. */
+  private quiet(): Reaction {
+    const roll = this.random();
+    if (roll < 0.6) return 'shake';
+    const ahead = { x: this.position.x + Math.sin(this.heading) * 0.45, z: this.position.z + Math.cos(this.heading) * 0.45 };
+    return roll >= 0.8 && canDive(this.position) && canDive(ahead) ? 'dive' : 'preen';
+  }
+
+  private react(reaction: Reaction): void {
+    this.reaction = reaction;
+    this.vigorous = reaction === 'flap';
+    this.set('shake');
   }
 
   /** Jak szybko płynie płatek razem z kaczką, na której leży (m/s). */

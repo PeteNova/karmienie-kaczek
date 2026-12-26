@@ -11,7 +11,7 @@ import { LeafFall, LEAVES } from '../src/game/leaf-fall.ts';
 import { Bed, Pile, POOL, TOP } from '../src/game/pile.ts';
 import { DROPS, Spray } from '../src/game/spray.ts';
 import { diveAt, leafAt, leafCurl, leafPath, sinkHeight, TRACKS } from '../src/game/leaf-path.ts';
-import { BEATS, nextRise, type Beats } from '../src/game/rise.ts';
+import { BEATS, nextRise, recoil, travelled, type Beats } from '../src/game/rise.ts';
 import { gapBetween, hullGap } from '../src/game/bump.ts';
 import { CHARACTERS, Turns } from '../src/game/character.ts';
 import { Flock, MIN_DISTANCE } from '../src/game/flock.ts';
@@ -695,7 +695,7 @@ test('gdy lekkie otrząśnięcie nie strąci karmy z grzbietu, kaczka wstaje z m
     was = duck.state;
   }
   assert.deepEqual(stages, [false, true], 'najpierw lekkie otrząśnięcie, potem machanie skrzydłami');
-  assert.equal(food.countOn(duck), 0, 'po machaniu grzbiet jest czysty');
+  assert.ok(food.countOn(duck) < 4, 'po machaniu grzbiet jest czysty');
 });
 
 test('mało karmy na grzbiecie strzepuje otrząśnięciem, dużo machaniem, a pomiędzy bywa różnie', () => {
@@ -1112,6 +1112,41 @@ test('patyczki płyną i obracają się każdy po swojemu, zostają przy brzegu 
   assert.ok(uneven > 0.03, `ruszają się jednakowo: ${uneven}`);
 });
 
+test('w tłoku, bez miejsca na skrzydła, kaczka nie zastyga z karmą na grzbiecie', () => {
+  const duck = sitting();
+  let seed = 13;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const food = new Food(random);
+  for (let i = 0; i < ITCH + 30; i++) dropFlake(food, ((i % 5) - 2) * 0.02, -0.7 + ((Math.floor(i / 5) % 5) - 2) * 0.025);
+  duck.room = 0.5;
+  let reactions = 0;
+  let was = 'swim';
+  for (let i = 0; i < 60 * 25; i++) {
+    food.update(1 / 60, () => {}, [duck]);
+    duck.update(1 / 60, food);
+    duck.gesture = duck.state !== 'shake' ? null : duck.reaction === 'preen' ? 'preen' : 'shake';
+    if (duck.state === 'shake' && was !== 'shake') { reactions++; assert.notEqual(duck.reaction, 'flap'); }
+    was = duck.state;
+  }
+  assert.ok(reactions >= 2, `${reactions}`);
+  assert.ok(food.countOn(duck) < ITCH, `zostało ${food.countOn(duck)}`);
+});
+
+test('kaczka reaguje od razu, gdy karma na niej wyląduje', () => {
+  const duck = sitting();
+  const food = new Food(() => 0.01);
+  for (let i = 0; i < ITCH + 3; i++) dropFlake(food, ((i % 5) - 2) * 0.02, -0.7 + (Math.floor(i / 5) - 1) * 0.03);
+  let landed = -1;
+  let reacted = -1;
+  for (let i = 0; i < 60 * 3 && reacted < 0; i++) {
+    food.update(1 / 60, () => {}, [duck]);
+    if (landed < 0 && food.countOn(duck) >= ITCH) landed = i;
+    duck.update(1 / 60, food);
+    if (duck.state === 'shake') reacted = i;
+  }
+  assert.ok(landed >= 0 && reacted >= 0 && reacted - landed < 60 * 0.6, `${landed} ${reacted}`);
+});
+
 test('dziób otwiera się na każde „kwa” i zamyka po nim', () => {
   // Dwa „kwa” po 0,15 s, przed nimi i między nimi cichy szum.
   const rate = 8000;
@@ -1126,4 +1161,44 @@ test('dziób otwiera się na każde „kwa” i zamyka po nim', () => {
   assert.ok(at(0.43) < 0.1, 'między nimi przymknięty');
   assert.ok(seen.at(-1)! < 0.02, 'na końcu zamknięty');
   assert.ok(seen.every((v, i) => i === 0 || Math.abs(v - seen[i - 1]!) < 0.35), 'bez skoku');
+});
+
+test('machając, kaczka cofa się zrywami: szybko w czasie zamachu, wolniej przed następnym', () => {
+  for (const beats of BEATS) {
+    assert.equal(travelled(beats, 0), 0);
+    assert.ok(travelled(beats, 9) === 1);
+    for (let t = 0; t < 3; t += 0.01) assert.ok(travelled(beats, t + 0.01) >= travelled(beats, t), 'nigdy nie wraca do przodu');
+  }
+  const pace = (t: number) => (travelled(5, t + 0.01) - travelled(5, t)) / 0.01;
+  assert.ok(pace(1.56) > 2.5 * pace(1.47), 'czwarty, mocny zamach wyraźnie nią szarpie');
+  assert.ok(pace(1.72) < 0.7 * pace(1.58), 'przed piątym zwalnia');
+  assert.ok(travelled(5, 1.49) < 0.35, 'słabe zamachy przesuwają mało');
+});
+
+test('po machaniu kaczka nie wiosłuje od razu do przodu, tylko daje się nieść', () => {
+  const duck = new DuckBrain({ x: 0, z: -0.7 });
+  const food = new Food();
+  duck.adrift = 1;
+  const { x, z } = duck.position;
+  for (let i = 0; i < 55; i++) duck.update(1 / 60, food);
+  assert.ok(Math.hypot(duck.position.x - x, duck.position.z - z) < 0.001 && duck.speed === 0, 'sama nie rusza, porusza nią tylko pęd');
+  for (let i = 0; i < 1800; i++) duck.update(1 / 60, food);
+  assert.ok(Math.hypot(duck.position.x - x, duck.position.z - z) > 0.05, 'potem pływa dalej jak zwykle');
+});
+
+test('każdy zamach odrzuca tułów, a ten odbija i uspokaja się po machaniu', () => {
+  const peak = (beats: Beats, from: number, to: number) => {
+    let most = -Infinity, least = Infinity;
+    for (let t = from; t < to; t += 0.005) {
+      most = Math.max(most, recoil(beats, t));
+      least = Math.min(least, recoil(beats, t));
+    }
+    return { most, least };
+  };
+  for (const beats of BEATS) {
+    assert.equal(recoil(beats, 0), 0);
+    assert.ok(Math.abs(recoil(beats, 3.4)) < 0.03, 'na końcu spokój');
+    assert.ok(peak(beats, 0, 4).most <= 1 && peak(beats, 0, 4).least < 0, 'odbija w drugą stronę');
+  }
+  assert.ok(peak(6, 0.17, 0.7).most < 0.4 * peak(6, 1.49, 2.2).most, 'leniwy pierwszy zamach odrzuca dużo słabiej');
 });

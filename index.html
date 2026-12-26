@@ -74,7 +74,8 @@
       const print = () => {
         const done = Math.min(20, Math.round((files / TOTAL) * 20));
         // Każdy kawałek to [klasa koloru, tekst].
-        const parts = [['cmd', 'D:\\PROJECTS\\Games\\Feading Ducks> kaczki.exe\n\n']];
+        const parts = [['cmd', 'D:\\PROJECTS\\Games\\Feading Ducks> kaczki.exe\n'],
+          ['', 'Karmienie kaczek, '], ['num', 'wersja %WERSJA%\n\n']];
         for (const name of lines.slice(-4)) parts.push(['ok', '  ok  '], ['', name + '\n']);
         parts.push(['rest', '\n['], ['bar', '\u2588'.repeat(done)], ['rest', '\u2591'.repeat(20 - done) + '] '], ['num', done * 5 + '%\n'],
           ['wait', '> wczytywanie...'], ['bad', errors.map((e) => '\n' + e).join('')]);

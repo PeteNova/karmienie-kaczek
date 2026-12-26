@@ -65,7 +65,6 @@ export class Flock {
     for (const duck of this.ducks) {
       if (duck.claim && duck.state === 'approach') food.approach(duck.claim, duck.position, dt);
       duck.watching = !duck.claim;
-      duck.company = this.ducks.length > 1;
       duck.served = false;
       duck.room = Infinity;
       for (const other of this.ducks) if (other !== duck) duck.room = Math.min(duck.room, distance(duck.position, other.position));

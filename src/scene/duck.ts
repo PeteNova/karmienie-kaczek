@@ -4,14 +4,14 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { ANIMATIONS, type AnimationName, type ModelConfig } from '../config/models.ts';
 import type { DuckBrain, DuckState } from '../game/duck-brain.ts';
-import { BEATS, nextRise, type Beats, type Rise, longer, SITS } from '../game/rise.ts';
+import { BEATS, nextRise, type Beats, type Rise, longer, recoil, SITS, travelled } from '../game/rise.ts';
 import { canDive } from '../game/pond.ts';
 import type { Back } from '../game/perch.ts';
 import { backOf, trunkOf, waterlineOf } from './back.ts';
 import type { Outline } from '../game/bump.ts';
 import { splitFolded, type Covers } from './folded.ts';
 import { loadWings, Wings, type WingSet } from './wings.ts';
-import { FLAP_TIME, NECK, PECK_REACH, SHAKE_TIME, WINGS, WING_ROOM } from '../game/duck-brain.ts';
+import { FLAP_TIME, NECK, PECK_REACH, SHAKE_TIME, WINGS, SHRUG_ROOM, WING_ROOM } from '../game/duck-brain.ts';
 import { Turns, type Character } from '../game/character.ts';
 import { BACK_AFTER, BOTH_SIDES, IdleChoice, PAUSE, SPREAD_HOLD, type RiggedIdle } from '../game/idle.ts';
 import { openableBill } from './bill.ts';
@@ -37,6 +37,16 @@ const THRUST = 0.38; // część cyklu nóg, w której szyja wysuwa głowę; tyl
 const BOB = 0.1; // rad: zakres ruchu szyi w przód i w tył (niecałe 2 cm: ma być ledwo widoczny)
 const HESITATE = 0.35; // s: tyle trwa zawahanie
 const TOES = 0.38; // rad: o tyle palce opadają względem kości stopy w modelu
+const SHRUG = 2; // o tyle mocniejsze jest otrząśnięcie z karmy od dawnego
+const CALM_HEAD = { shake: 0.3, flap: 0.12 }; // s: tak wolno głowa idzie za tułowiem, gdy ten się trzęsie albo macha skrzydłami
+/** Pęd z zamachów niesie ją dalej po wodzie, także po siadzie: m/s z każdego metra odepchnięcia, najwyżej tyle m/s, i s do wytracenia. */
+const COAST = { gain: 1.6, most: 0.1, time: 2 };
+const ADRIFT = 3; // s po siadzie, przez które nie wiosłuje, tylko odpływa; po słabym machaniu, bez odepchnięcia, od razu płynie dalej
+/** Odrzut tułowia przy najmocniejszym zamachu: odchylenie (rad), w tył i w górę (m). Potem tyle samo sprężyście oddaje. */
+const JOLT = { pitch: 0.12, upright: 0.05, back: 0.022, up: 0.012 }; // `upright`: odchylenie, gdy stoi już pionowo, żeby się nie przewracała na plecy
+const HEAD_DRIFT = 0.035; // m: tyle najwyżej szyja nadrabia za tułów
+/** Po tułowiu głowa krótko otrząsa się sama: od kiedy i do kiedy (s od początku), jak szybko i jak mocno (rad). */
+const HEAD_SHAKE = { from: 0.62, to: 1.25, rate: 6, roll: 0.13, turn: 0.05 };
 const GENTLE = 0.25; // tyle zostaje z animacji otrzepywania modelu: ma być ledwo zaznaczone
 
 /** Przyciąga każdą klatkę animacji ku pierwszej, więc ruch ma tę samą postać, tylko mniejszy. */
@@ -135,6 +145,11 @@ const ikStep = [0, 0, 0, 0];
 const IK_WEIGHTS = [1, 1, 0.35, 1] as const;
 const IK_BOUNDS: readonly [number, number][] = [[-1.2, 1.2], [-1.2, 1.2], [-0.55, 0.45], [-1.2, 1.2]];
 const joint = new THREE.Vector3();
+const headNow = new THREE.Quaternion();
+const headAim = new THREE.Quaternion();
+const rootTurn = new THREE.Quaternion();
+const from = new THREE.Vector3();
+const to = new THREE.Vector3();
 const origin = new THREE.Vector3();
 const raised = new THREE.Quaternion();
 const move = new THREE.Matrix4();
@@ -192,6 +207,13 @@ export class DuckView {
   /** Czy strzepywanie ma część ze skrzydłami; warsztat (lab.html) włącza ją u siebie. */
   static wings = WINGS;
   private shaking = 0; // 0..1: siła otrzepywania (tułowiem albo skrzydłami) w tej chwili
+  private steady = 0; // 0..1: na ile głowa trzyma się własnej, spokojnej drogi zamiast iść za tułowiem
+  private readonly headTurn = new THREE.Quaternion(); // ta droga, w układzie kaczki
+  private readonly headPlace = new THREE.Vector3();
+  private readonly coast = { x: 0, z: 0 }; // m/s: swobodne odpływanie w tył po machaniu
+  private joltPitch = 0; // rad: o tyle odrzut odchyla teraz tułów
+  private jolt = 0; // odrzut tułowia po zamachu skrzydeł, -1..1
+  private headShake = Infinity; // s od początku otrząsania się
   private drip = 0; // s do następnego kręgu od otrzepywania
   /** Kopie siatek rysowane pod wodą: nie mogą trafić do odbicia. */
   readonly sunken: THREE.Object3D[] = [];
@@ -861,6 +883,7 @@ export class DuckView {
     const next = this.actions[name]!;
     if (next === this.current && next.isRunning()) return;
     next.reset().play();
+    if (name === 'shake') this.headShake = 0;
     if (next !== this.current) next.crossFadeFrom(this.current, fade, false);
     this.current = next;
   }
@@ -870,16 +893,13 @@ export class DuckView {
     return this.actions[`flap${beats}`]!.getClip().duration - AFTER - longer(beats);
   }
 
-  /** Podrywa się z machaniem, za każdym razem trochę inaczej; `back`: potem dziobie plecy, `loaded`: strzepuje karmę (lekko do pionu, bez rezygnacji). Zwraca czas samego machania (s). */
+  /** Podrywa się z machaniem, za każdym razem trochę inaczej; `back`: potem dziobie plecy, `loaded`: strzepuje karmę (bez rezygnacji). Zwraca czas samego machania (s). */
   private takeOff(back: boolean, fade: number, loaded = false): number {
     const rise = nextRise(this.lastBeats, Math.random, this.character!.vigor);
     if (loaded) {
-      // Strzepywanie karmy: lekkie wstanie do pionu (4 uderzenia), bez pełnego wybicia ani rezygnacji.
-      rise.beats = 4;
-      rise.tempo = 0.96 + Math.random() * 0.12;
-      rise.extra = 0;
-      rise.back *= 0.5;
-      rise.side *= 0.5;
+      // Strzepywanie karmy ma tę samą różnorodność co zwykłe machanie, tylko bez rozmyślania się i z mniejszym odepchnięciem.
+      rise.back *= 0.8;
+      rise.side *= 0.8;
       rise.quits = null;
     }
     rise.tempo *= 1 + (this.character!.tempo - 1) / 2;
@@ -915,12 +935,9 @@ export class DuckView {
     this.play('swim', 0.2);
   }
 
-  /** Jaka część przesunięcia przy podrywaniu się już za nią (0..1): od wybicia do dotknięcia wody. */
+  /** Jaka część przesunięcia przy podrywaniu się już za nią (0..1): rośnie zrywami, z każdym zamachem skrzydeł. */
   private shifted(): number {
-    const sinking = this.sinking();
-    if (sinking === null) return 0;
-    const { beats } = this.rise!;
-    return THREE.MathUtils.smoothstep(this.current.time, beats < 4 ? 0.3 : LAUNCH, this.settles(beats) + SITS[beats]);
+    return this.sinking() === null ? 0 : travelled(this.rise!.beats, this.current.time);
   }
 
   /** Odepchnięta skrzydłami siada odrobinę dalej w tył i w bok, niż się poderwała. */
@@ -928,8 +945,31 @@ export class DuckView {
     if (part <= 0) return;
     const back = this.rise!.back * part, side = this.rise!.side * part;
     const sin = Math.sin(brain.heading), cos = Math.cos(brain.heading);
-    brain.position.x += -sin * back + cos * side;
-    brain.position.z += -cos * back - sin * side;
+    const x = -sin * back + cos * side, z = -cos * back - sin * side;
+    brain.shove({ x: brain.position.x + x, z: brain.position.z + z });
+    this.coast.x += x * COAST.gain;
+    this.coast.z += z * COAST.gain;
+    const over = COAST.most / Math.max(COAST.most, Math.hypot(this.coast.x, this.coast.z));
+    this.coast.x *= over;
+    this.coast.z *= over;
+    // Szarpnięcie bierze na siebie tułów: głowa zostaje na chwilę w miejscu i dopiero go dogania.
+    this.headPlace.x -= side;
+    this.headPlace.z += back;
+  }
+
+  /** Po odepchnięciu nie staje jak wryta: odpływa swobodnie w tył i powoli wytraca pęd na wodzie. */
+  private float(brain: DuckBrain, dt: number): void {
+    const { coast } = this;
+    if (dt <= 0 || (coast.x === 0 && coast.z === 0)) return;
+    // Odliczanie rusza dopiero, gdy usiądzie i złoży skrzydła.
+    if (this.sinking() !== null && Math.hypot(coast.x, coast.z) > 0.025) brain.adrift = ADRIFT;
+    // Gdy rusza do przodu albo celuje dziobem w karmę, nogi hamują ją szybciej.
+    const braking = brain.speed > 0.05 || brain.state === 'eat' || brain.state === 'peck' || brain.state === 'skim';
+    const keep = Math.exp(-dt / (braking ? COAST.time / 4 : COAST.time));
+    brain.shove({ x: brain.position.x + coast.x * dt, z: brain.position.z + coast.z * dt });
+    coast.x *= keep;
+    coast.z *= keep;
+    if (this.sinking() === null && Math.hypot(coast.x, coast.z) < 0.002) coast.x = coast.z = 0;
   }
 
   /** Kiedy (s od początku siadania z tyloma uderzeniami) sięga do pleców. */
@@ -996,9 +1036,16 @@ export class DuckView {
         this.play(alone('happy', 1.6) ? 'shake' : said ? 'quack' : 'swim');
       }
       else if (brain.state === 'shake') {
-        brain.shakeTime = flaps ? this.takeOff(false, 0.1, true) : SHAKE_TIME;
-        if (flaps) brain.flapping = brain.shakeTime;
-        else this.play('shake', 0.1);
+        if (flaps) brain.flapping = brain.shakeTime = this.takeOff(false, 0.1, true);
+        else if (brain.reaction === 'preen' || brain.reaction === 'dive') {
+          const action = this.actions[brain.reaction];
+          brain.shakeTime = action.getClip().duration / action.timeScale;
+          if (brain.reaction === 'dive') brain.tipping = brain.shakeTime;
+          this.play(brain.reaction, 0.2);
+        } else {
+          brain.shakeTime = SHAKE_TIME;
+          this.play('shake', 0.1);
+        }
       }
       else this.play('swim');
     }
@@ -1008,7 +1055,7 @@ export class DuckView {
       if (!brain.dashing) this.idleIn -= dt;
       const wish = this.idleIn > 0 ? null : this.wish ?? (this.rigged ? this.choice.next() : IDLE[Math.floor(Math.random() * IDLE.length)]!);
       // Na otwarcie skrzydeł czeka, aż będzie miała obok miejsce.
-      const cramped = (wish === 'stretch' || wish === 'spread' || wish === 'under') && brain.room < WING_ROOM;
+      const cramped = (wish === 'stretch' || wish === 'spread' || wish === 'under') && brain.room < (wish === 'stretch' ? SHRUG_ROOM : WING_ROOM); // machającej inne ustępują
       if (wish && (cramped || !alone(wish))) {
         this.wish = wish;
         this.idleIn = 1 + Math.random() * 2.5;
@@ -1046,6 +1093,7 @@ export class DuckView {
     const before = this.shifted();
     this.mixer.update(this.holdWing(dt));
     this.shift(brain, this.shifted() - before);
+    this.float(brain, dt);
     for (const { bone, rest } of Object.values(this.bones)) rest.copy(bone.quaternion);
     this.kicks.length = 0;
     this.paddle(Math.abs(brain.speed), brain.spin, dt);
@@ -1053,6 +1101,7 @@ export class DuckView {
     this.graze(brain, dt);
     this.peck(brain, dt);
     this.shiver(brain, dt);
+    this.balance(dt);
     this.calmWings();
     this.carry(brain);
     if (spray) this.wash?.update(brain, dt, this.sinking() !== null || this.current === this.actions.stretch, this.kicks, spray);
@@ -1069,10 +1118,11 @@ export class DuckView {
    * pierś, składa je i opada, merdając ogonem. Od kadłuba rozchodzą się kręgi.
    */
   private shiver(brain: DuckBrain, dt: number): void {
+    this.kick(dt);
     if (this.rigged && (brain.state !== 'shake' || brain.vigorous)) return this.splash();
     const t = brain.stateTime;
     const smooth = THREE.MathUtils.smoothstep;
-    const on = brain.state === 'shake';
+    const on = brain.state === 'shake' && (brain.reaction === 'shake' || brain.reaction === 'flap');
     /** 0..1 między `from` a `to` sekundami strzepywania. */
     const ramp = (from: number, to: number) => (on ? smooth(t, from, to) : 0);
     const flap = (from: number, to: number) => (DuckView.wings ? ramp(from, to) : 0);
@@ -1091,10 +1141,12 @@ export class DuckView {
       return;
     }
     const wave = (rate: number, shift = 0) => Math.sin(t * Math.PI * 2 * rate + shift);
-    this.pose.rotation.z += wave(5.5) * 0.05 * k;
+    // Strzepywanie karmy ma być wyraźne.
+    this.pose.rotation.z += wave(5.5) * 0.05 * SHRUG * k;
     this.pose.rotation.y = wave(5.5, 1.3) * 0.02 * k;
-    const add = (joint: Joint, axis: THREE.Vector3, angle: number) => joint.bone.quaternion.multiply(turn.setFromAxisAngle(axis, angle * k));
+    const add = (joint: Joint, axis: THREE.Vector3, angle: number) => joint.bone.quaternion.multiply(turn.setFromAxisAngle(axis, angle * SHRUG * k));
     const { neck1, head, tail } = this.bones;
+    // Głową i szyją zajmuje się `balance`.
     // Staje prawie pionowo na ogonie: pierś z wody, szyja w górę i w przód, dziób dalej poziomo.
     if (rise) {
       const { neck2 } = this.bones;
@@ -1105,11 +1157,93 @@ export class DuckView {
       // Po złożeniu skrzydeł merda ogonem.
       tail.bone.quaternion.multiply(turn.setFromAxisAngle(UP, wave(7) * 0.4 * ramp(FLAP_TIME - 0.6, FLAP_TIME - 0.4) * rise));
     }
-    add(neck1, FORWARD, -wave(5.5, 0.5) * 0.025);
-    add(head, FORWARD, -wave(5.5, 1) * 0.04);
-    add(head, UP, wave(8) * 0.05);
     add(tail, UP, wave(9) * 0.25);
     if (this.shaking) this.ripples(brain, dt);
+  }
+
+  /**
+   * Głowa nie jest przyklejona do tułowia: gdy ten się trzęsie albo podskakuje przy uderzeniach skrzydeł, szyja
+   * to przejmuje, a głowa idzie tylko za powolną częścią ruchu. Dopiero gdy tułów cichnie, krótko otrząsa się sama.
+   */
+  private balance(dt: number): void {
+    const flapping = this.sinking() !== null;
+    const free = (1 - this.jabbing) * (1 - this.grazing);
+    const wanted = flapping || this.shaking > 0 || this.current === this.actions.shake ? free : 0;
+    const starting = this.steady === 0;
+    this.steady += (wanted - this.steady) * Math.min(1, dt * 12);
+    const { neck1, neck2, head } = this.bones;
+    if (wanted === 0 && this.steady < 0.01) this.steady = 0;
+    else {
+      const refresh = () => {
+        for (const node of this.tipChain) {
+          node.updateMatrix();
+          node.matrixWorld.multiplyMatrices(node.parent!.matrixWorld, node.matrix);
+        }
+      };
+      this.root.updateMatrix();
+      this.root.updateWorldMatrix(true, false);
+      refresh();
+      // Droga głowy jest liczona względem kaczki, więc płynięcie i skręt się nie liczą.
+      this.root.getWorldQuaternion(rootTurn);
+      head.bone.getWorldQuaternion(headNow);
+      headAim.copy(rootTurn).invert().multiply(headNow);
+      this.root.worldToLocal(joint.setFromMatrixPosition(head.bone.matrixWorld));
+      // Odrzut po zamachu dotyczy samego tułowia: głowa celuje tam, gdzie byłaby bez niego, a różnicę przejmuje szyja.
+      headAim.premultiply(turn.setFromAxisAngle(SIDE, this.joltPitch));
+      joint.sub(this.pose.position).applyQuaternion(turn);
+      joint.y += this.pose.position.y - this.jolt * JOLT.up;
+      joint.x += this.pose.position.x;
+      const follow = starting ? 1 : 1 - Math.exp(-dt / (flapping ? CALM_HEAD.flap : CALM_HEAD.shake));
+      this.headTurn.slerp(headAim, follow);
+      this.headPlace.lerp(joint, follow);
+      // Przy dużym, celowym ruchu głowa nie zostaje dalej, niż sięga szyja.
+      this.headPlace.sub(joint).clampLength(0, HEAD_DRIFT).add(joint);
+      const place = scaled.setFromMatrixPosition(head.bone.matrixWorld);
+      this.root.worldToLocal(place).lerp(this.headPlace, this.steady);
+      this.root.localToWorld(place);
+      headAim.copy(rootTurn).multiply(this.headTurn).slerp(headNow, 1 - this.steady);
+      /** Obraca staw o `turn` podany w świecie. */
+      const turnWorld = (bone: THREE.Object3D) => {
+        bone.parent!.getWorldQuaternion(parentQuat);
+        bone.quaternion.premultiply(parentQuat).premultiply(turn).premultiply(parentQuat.invert());
+        refresh();
+      };
+      // Połowę obrotu bierze na siebie środek szyi, żeby skręt nie zebrał się w samym karku.
+      turn.copy(headAim).multiply(headNow.invert());
+      turn.slerp(raised.identity(), 0.5);
+      turnWorld(neck2.bone);
+      for (let round = 0; round < 3; round++) {
+        for (const { bone } of [neck2, neck1]) {
+          origin.setFromMatrixPosition(bone.matrixWorld);
+          from.setFromMatrixPosition(head.bone.matrixWorld).sub(origin).normalize();
+          to.copy(place).sub(origin).normalize();
+          turn.setFromUnitVectors(from, to);
+          turnWorld(bone);
+        }
+      }
+      origin.set(0, 0, 0);
+      head.bone.parent!.getWorldQuaternion(parentQuat);
+      head.bone.quaternion.copy(parentQuat.invert()).multiply(headAim);
+    }
+    if (this.headShake > HEAD_SHAKE.to) return;
+    this.headShake += dt;
+    const { from: begin, to: end, rate, roll, turn: aside } = HEAD_SHAKE;
+    const at = THREE.MathUtils.clamp((this.headShake - begin) / (end - begin), 0, 1);
+    const k = Math.sin(Math.PI * at) ** 2 * free;
+    if (k <= 0) return;
+    const phase = (this.headShake - begin) * Math.PI * 2 * rate;
+    head.bone.quaternion.multiply(turn.setFromAxisAngle(this.beak, Math.sin(phase) * roll * k))
+      .multiply(turn.setFromAxisAngle(UP, Math.sin(phase - 0.9) * aside * k));
+  }
+
+  /** Każdy zamach odrzuca tułów w tył, a ten sprężyście odbija; głowę wyrównuje `balance`. */
+  private kick(dt: number): void {
+    const wanted = this.sinking() === null ? 0 : recoil(this.rise!.beats, this.current.time);
+    this.jolt += (wanted - this.jolt) * (1 - Math.exp(-dt * 60)); // przerwane machanie gaśnie, zamiast skoczyć
+    const rear = this.trunk && this.jolt ? Math.max(0, -2 * Math.atan2(this.trunk.quaternion.x, this.trunk.quaternion.w)) : 0;
+    this.joltPitch = this.jolt * THREE.MathUtils.lerp(JOLT.pitch, JOLT.upright, THREE.MathUtils.smoothstep(rear, 0.4, 1.3));
+    this.pose.rotation.x -= this.joltPitch;
+    this.pose.position.z = -this.jolt * JOLT.back;
   }
 
   /** Ruchome skrzydła pracują w samej animacji; tu jest tylko drobna różnica wysokości. Wodę porusza wing-wash.ts. */
@@ -1118,7 +1252,8 @@ export class DuckView {
     this.shaking = sinking === null ? 0
       : THREE.MathUtils.smoothstep(this.current.time, 0.15, 0.35) * (1 - THREE.MathUtils.smoothstep(sinking, -0.1, 0.3));
     this.pose.position.y = sinking === null ? 0
-      : this.rise!.extra * THREE.MathUtils.smoothstep(this.current.time, LAUNCH, this.settles(this.rise!.beats)) * (1 - THREE.MathUtils.smoothstep(sinking, 0, SITS[this.rise!.beats]));
+      : this.rise!.extra * THREE.MathUtils.smoothstep(this.current.time, LAUNCH, this.settles(this.rise!.beats)) * (1 - THREE.MathUtils.smoothstep(sinking, 0, SITS[this.rise!.beats]))
+        + this.jolt * JOLT.up;
   }
 
   /** Kręgi rozchodzące się od kadłuba. */
@@ -1138,7 +1273,8 @@ export class DuckView {
     brain.tilt.roll = this.pose.rotation.z;
     // Przy strzepywaniu płatki lecą dopiero, gdy ciało już się trzęsie; machanie skrzydłami strąca mocniej niż samo otrząśnięcie.
     const flapShake = this.sinking() !== null || (!this.rigged && brain.state === 'shake' && brain.vigorous);
-    brain.gesture = brain.state === 'shake' || this.sinking() !== null ? (this.shaking > 0.5 ? (flapShake ? 'flap' : 'shake') : null)
+    brain.gesture = brain.state === 'shake' && brain.reaction === 'preen' ? 'preen'
+      : brain.state === 'shake' || this.sinking() !== null ? (this.shaking > 0.5 ? (flapShake ? 'flap' : 'shake') : null)
       : !this.current.isRunning() ? null
       : this.current === this.actions.shake ? 'shake' : this.current === this.actions.preen || this.current === this.actions.stretch || this.current === this.actions.underL || this.current === this.actions.underR ? 'preen' : null;
     this.root.updateMatrixWorld(true);

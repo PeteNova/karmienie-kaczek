@@ -16,11 +16,75 @@ export const SITS: Record<Beats, number> = { 2: 0.42, 3: 0.42, 4: 0.7, 5: 0.82, 
 export const longer = (beats: Beats): number => 1.25 * (SITS[beats] - SITS[2]);
 
 /** Jak daleko w tył (m) odpychają ją skrzydła: słabe zamachy prawie wcale, sześć mocnych wyraźnie. */
-const PUSHED: Record<Beats, number> = { 2: 0.004, 3: 0.007, 4: 0.03, 5: 0.06, 6: 0.09 };
+const PUSHED: Record<Beats, number> = { 2: 0.004, 3: 0.007, 4: 0.05, 5: 0.07, 6: 0.09 };
 
 /** Jak często zaczyna i rezygnuje. Cofa się tą samą drogą, więc przerwana po zamachu machnie jeszcze raz, słabiej, i dopiero składa skrzydła. */
 const QUITS = 0.2;
 const QUIT_AT = [{ from: 0.22, to: 0.5 }, { from: 0.66, to: 0.76 }]; // s klipu: przy rozkładaniu skrzydeł albo po pierwszym zamachu
+
+/** Kolejne zamachy do przodu: początek i czas (s klipu) oraz zasięg; jak `PACE` i `SWEEP` w Duck Rig, tools/wstawanie.py. */
+const STROKES = [[0.17, 0.3, 0.55], [0.71, 0.25, 0.7], [1.16, 0.175, 0.95], [1.49, 0.115, 1.15], [1.725, 0.085, 1.25], [1.91, 0.07, 1.3]] as const;
+const GLIDE = 0.15; // s: tak szybko powietrze i woda wytracają pęd nadany przez zamach
+const STEP = 1 / 240;
+
+/** Droga w tył w czasie klipu (0..1), osobno dla każdej liczby uderzeń. */
+const TRAVEL = new Map(BEATS.map((beats) => {
+  const path = [0];
+  let speed = 0;
+  for (let t = 0; t < 4; t += STEP) {
+    for (const [start, time, reach] of STROKES.slice(0, beats)) {
+      const at = (t - start) / time;
+      // Powietrze odpycha z siłą rosnącą z kwadratem prędkości skrzydła, najmocniej w połowie zamachu.
+      if (at > 0 && at < 1) speed += ((Math.min(reach, 1) + reach) / time) ** 2 * Math.sin(Math.PI * at) ** 2 * STEP;
+    }
+    speed -= (speed * STEP) / GLIDE;
+    path.push(path[path.length - 1]! + speed * STEP);
+  }
+  const far = path[path.length - 1]!;
+  return [beats, path.map((x) => x / far)] as const;
+}));
+
+/** Jaką część drogi w tył ma już za sobą w chwili `time` klipu: przy każdym zamachu zryw, między nimi zwalnia. */
+export function travelled(beats: Beats, time: number): number {
+  return along(TRAVEL.get(beats)!, time);
+}
+
+function along(path: readonly number[], time: number): number {
+  const at = Math.min(Math.max(time, 0) / STEP, path.length - 1);
+  const low = Math.floor(at);
+  return path[low]! + ((path[low + 1] ?? path[low]!) - path[low]!) * (at - low);
+}
+
+/** Tułów na sprężynie: ile razy na sekundę by się kołysał i jak szybko cichnie (1 = bez odbicia). */
+const SPRING = { rate: 3.6, damp: 0.32 };
+
+/** Odrzut tułowia w czasie klipu: największy przy sześciu uderzeniach = 1, poniżej zera odbija w drugą stronę. */
+const RECOIL = (() => {
+  const paths = BEATS.map((beats) => {
+    const w = 2 * Math.PI * SPRING.rate;
+    const path = [0];
+    let x = 0, v = 0;
+    for (let t = 0; t < 4; t += STEP) {
+      let force = 0;
+      for (const [start, time, reach] of STROKES.slice(0, beats)) {
+        const at = (t - start) / time;
+        // Tułów czuje też bezwładność skrzydeł, nie samo powietrze, więc słabsze zamachy również nim ruszają.
+        if (at > 0 && at < 1) force += ((Math.min(reach, 1) + reach) / time) ** 1.5 * Math.sin(Math.PI * at) ** 2;
+      }
+      v += (force - w * w * x - 2 * SPRING.damp * w * v) * STEP;
+      x += v * STEP;
+      path.push(x);
+    }
+    return [beats, path] as const;
+  });
+  const most = Math.max(...paths.flatMap(([, path]) => path));
+  return new Map(paths.map(([beats, path]) => [beats, path.map((x) => x / most)] as const));
+})();
+
+/** Jak mocno (do 1) zamach odrzuca tułów w chwili `time` klipu; po zamachu sprężyście wraca i odbija. */
+export function recoil(beats: Beats, time: number): number {
+  return along(RECOIL.get(beats)!, time);
+}
 
 export interface Rise {
   beats: Beats;
