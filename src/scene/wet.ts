@@ -1,11 +1,16 @@
 // Mokre powierzchnie przy lustrze wody: kamienie, głazy, drewno i podłoże liczą to same w materiale.
 
 /** Poziom wody; bez tafli (podgląd ?sucho=1) daleko pod dnem, więc wszystko jest suche. */
-export const waterUniforms = { uWater: { value: 0 } };
+export const waterUniforms = {
+  uWater: { value: 0 },
+  /** Która część przedmiotów się rysuje: 0 cała, 1 tylko nad wodą, -1 tylko pod wodą (src/scene/still.ts). */
+  uPart: { value: 0 },
+};
 
 /** Wymaga SUN_GLSL przed sobą. */
 export const WET_GLSL = /* glsl */ `
-  uniform float uWater;
+  uniform float uWater, uPart;
+  void keepPart(vec3 w) { if ((w.y - uWater) * uPart < 0.0) discard; }
   /** Wysokość nad wodą z nierówną granicą. */
   float aboveWater(vec3 w) {
     return w.y - uWater + 0.011 * sin(w.x * 23.0 + sin(w.z * 17.0) * 1.7) * sin(w.z * 29.0 + w.x * 7.0);

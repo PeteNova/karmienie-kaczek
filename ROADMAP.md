@@ -9,6 +9,10 @@
 | 4 | dźwięk i odporność na dziecko | 2 min losowych działań bez błędu | gotowe w emulacji |
 | 5 | wydajność i wydanie | kryteria z PLAN.md, pkt 6 | gotowe poza testem na tablecie |
 
+## Do zrobienia w pierwszej kolejności
+
+- [ ] **Karma lądująca na kaczce: wymaga naprawy** (zgłoszone 2026-12-26). Dokładny objaw do ustalenia z użytkownikiem.
+
 ## Sprawdzenia
 
 **Etap 1, 2026-12-22** (`node scripts/check.mjs`, Chrome bez okna, Intel UHD 620):

@@ -166,6 +166,17 @@ def rock_textures():
         im.save(quality=90)
 
 
+def bark_normals(name):
+    """Mapa nierówności kory z modelu Tripo; gra nakłada ją na gałąź o tej samej nazwie."""
+    before = set(bpy.data.images)
+    import_meshes(SRC / f"tripo/{name}.glb")
+    im = next(i for i in bpy.data.images if i not in before and "normal" in i.name)
+    im.colorspace_settings.name = "Non-Color"
+    im.scale(1024, 1024)
+    im.filepath_raw, im.file_format = str(OUT / f"{name}_nor.webp"), "WEBP"
+    im.save(quality=90)
+
+
 def paint(mesh, colors):
     attribute = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
     attribute.data.foreach_set("color", np.column_stack([colors, np.ones(len(colors))]).astype(np.float32).ravel())
@@ -294,9 +305,10 @@ def make_dry_branch():
     co = coords(mesh)
     co[:, :2] -= (co[:, :2].min(0) + co[:, :2].max(0)) / 2
     set_coords(mesh, co)
-    px = pixels_of(image_of(mesh))[::2, ::2]
+    px = pixels_of(image_of(mesh))
     mesh.materials.clear()
     mesh.materials.append(textured("branch3", px))
+    bark_normals("branch3")
     link("branch3", mesh)
 
 
@@ -309,9 +321,10 @@ def make_driftwood_branch():
     co = coords(mesh)
     co[:, :2] -= (co[:, :2].min(0) + co[:, :2].max(0)) / 2
     set_coords(mesh, co)
-    px = pixels_of(image_of(mesh))[::2, ::2]
+    px = pixels_of(image_of(mesh))
     mesh.materials.clear()
     mesh.materials.append(textured("branch2", px))
+    bark_normals("branch2")
     link("branch2", mesh)
 
 
@@ -451,7 +464,7 @@ def make_plants():
     """Kłoda, paprocie i rośliny brzegu z Poly Haven oraz pałki wodne."""
     rng = np.random.default_rng(SEED + 6)
     log = decimate(import_meshes(SRC / "models/dead_tree_trunk/dead_tree_trunk.gltf")[0], 3200)
-    px = pixels_of(image_of(log))[::2, ::2]
+    px = pixels_of(image_of(log))
     grey = px[..., :3] @ (0.3, 0.59, 0.11)
     # Wybielona słońcem, ale cieplejsza od karpy.
     px[..., :3] = np.clip((px[..., :3] * 0.55 + grey[..., None] * np.array((1.02, 0.97, 0.88)) * 0.45) ** 0.72, 0, 1)

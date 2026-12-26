@@ -9,7 +9,7 @@ import { seeded } from './random.ts';
 import { createCloudTexture } from './sky.ts';
 import { deepen, sunk } from './terrain.ts';
 import { BED_SHADOW, SHADOW_TONE, type Bed } from './bed.ts';
-import { LIVE_LAYER, SUNKEN_LAYER } from './still.ts';
+import { ABOVE_LAYER, LIVE_LAYER, SUNKEN_LAYER } from './still.ts';
 import type { Rock } from './waves.ts';
 import { SUN_GLSL, sunUniforms } from './sunlight.ts';
 import { WET_GLSL, waterUniforms } from './wet.ts';
@@ -209,14 +209,26 @@ function createMaterials(grain: THREE.Texture) {
         gl_FragColor = vec4(grade(wetColor(color, h) * light + wetGloss(vWorld, n, h, sun), vWorld.z), 1.0);${END}
       }`,
   });
-  const textured = (map: THREE.Texture, baked: number, tone: number) => new THREE.ShaderMaterial({
-    uniforms: uniforms(map),
+  /** Drewno z Tripo; `normal` to mapa drobnych nierówności kory. */
+  const textured = (map: THREE.Texture, baked: number, tone: number, normal?: THREE.Texture) => new THREE.ShaderMaterial({
+    uniforms: { ...uniforms(map), uNormal: { value: normal ?? null } },
     vertexShader: vertex(),
     fragmentShader: `${FRAGMENT_HEAD}
+      uniform sampler2D uNormal;
       void main() {
+        keepPart(vWorld);
         vec3 color = texture2D(uMap, vUv2).rgb * vColor * ${tone.toFixed(2)};
         // Tekstury z Tripo mają już część światła ze zdjęcia.
         vec3 n = normalize(vNormalW);
+        ${normal ? /* glsl */ `// Kierunki tekstury na powierzchni liczone z pochodnych, bo model nie ma stycznych.
+        vec3 px = dFdx(vWorld), py = dFdy(vWorld);
+        vec2 ux = dFdx(vUv2), uy = dFdy(vUv2);
+        vec3 a = cross(py, n), b = cross(n, px);
+        vec3 t = a * ux.x + b * uy.x, s = a * ux.y + b * uy.y;
+        float size = max(dot(t, t), dot(s, s));
+        vec3 bump = texture2D(uNormal, vUv2).xyz * 2.0 - 1.0;
+        // Oś V tekstury w pliku GLB biegnie w dół.
+        if (size > 0.0) n = normalize((t * bump.x - s * bump.y) * inversesqrt(size) + n * bump.z);` : ''}
         float sun = sunlit(vWorld + n * 0.012);
         float h = aboveWater(vWorld);
         vec3 light = mix(daylight(n, sun, 1.0), vec3(0.8), ${baked.toFixed(2)});
@@ -249,6 +261,7 @@ function createMaterials(grain: THREE.Texture) {
     vertexShader: vertex(),
     fragmentShader: `${FRAGMENT_HEAD}
       void main() {
+        keepPart(vWorld);
         vec4 texel = texture2D(uMap, vUv2);
         if (texel.a < 0.5) discard;
         vec3 n = normalize(vNormalW);
@@ -263,6 +276,7 @@ function createMaterials(grain: THREE.Texture) {
     fragmentShader: `${FRAGMENT_HEAD}
       uniform sampler2D uDetail, uNormal;
       void main() {
+        keepPart(vWorld);
         vec3 n = normalize(vNormalW);
         vec3 w = pow(abs(n), vec3(4.0));
         w /= w.x + w.y + w.z;
@@ -348,12 +362,14 @@ export interface Scenery {
 
 export async function loadScenery(): Promise<Scenery> {
   const textures = new THREE.TextureLoader();
-  const [gltf, placement, leaves, rock, rockNormal] = await Promise.all([
+  const [gltf, placement, leaves, rock, rockNormal, bark2, bark3] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('assets/v2/props.glb'),
     fetch('assets/v2/placement.json').then((r) => r.json() as Promise<Record<string, number[]>>),
     textures.loadAsync('assets/v2/leaves.webp'),
     textures.loadAsync('assets/v2/rock.webp'),
     textures.loadAsync('assets/v2/rock_nor.webp'),
+    textures.loadAsync('assets/v2/branch2_nor.webp'),
+    textures.loadAsync('assets/v2/branch3_nor.webp'),
   ]);
   const materials = createMaterials(createStoneNoise());
   leaves.flipY = false;
@@ -364,6 +380,11 @@ export async function loadScenery(): Promise<Scenery> {
     t.anisotropy = 8;
   }
   rock.colorSpace = THREE.SRGBColorSpace;
+  const bark: Record<string, THREE.Texture> = { branch2: bark2, branch3: bark3 };
+  for (const t of [bark2, bark3]) {
+    t.flipY = false; // układ jak w pliku GLB
+    t.anisotropy = 8;
+  }
   const shared = new Map<THREE.Texture, THREE.ShaderMaterial>();
   const root = new THREE.Group();
   gltf.scene.updateMatrixWorld(true);
@@ -409,9 +430,11 @@ export async function loadScenery(): Promise<Scenery> {
       shared.set(map, material);
     } else if (map) {
       material = shared.get(map) ?? (/^(fern|weed)/.test(source.name) ? materials.leaf(map)
-        : /^(branch|stump|log)/.test(source.name) ? materials.textured(map, 0.12, 1.1) : materials.textured(map, 0.12, 0.85));
+        : /^(branch|stump|log)/.test(source.name) ? materials.textured(map, 0.12, 1.1, bark[source.name]) : materials.textured(map, 0.12, 0.85));
       shared.set(map, material);
     }
+    // Bez tego kora widziana z ukosa się rozmazuje.
+    if (map && /^(branch|log|stump)/.test(source.name)) map.anisotropy = 8;
     restoreScale(source);
     if (/^(boulder|grey|stump)/.test(source.name)) {
       source.geometry.computeBoundingBox();
@@ -489,6 +512,7 @@ export async function loadScenery(): Promise<Scenery> {
     mesh.frustumCulled = false;
     // Trawa się kołysze, reszta stoi.
     if (moves) mesh.layers.set(LIVE_LAYER);
+    else if (/^(boulder|grey|stump|branch|log|fern|weed)/.test(source.name)) mesh.layers.enable(ABOVE_LAYER);
     root.add(mesh);
   }
   // Symulacja bierze pod uwagę tylko największe.
