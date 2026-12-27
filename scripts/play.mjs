@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { terminal } from './terminal.mjs';
+import { selectFromList, terminal } from './terminal.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const STORE = join(ROOT, '.wersje');
@@ -38,8 +38,15 @@ async function choose(tags) {
     return found;
   }
   const list = [...tags, WORKING];
+  const items = list.map((v, i) => ({
+    value: v,
+    label: `${v === WORKING ? 'robocza (to, co jest teraz w folderze)' : v.slice(1)}${i === 0 && tags.length ? '  (najnowsza)' : ''}`,
+  }));
+  if (process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === 'function') {
+    return selectFromList('Którą wersję gry uruchomić?', items);
+  }
   console.log('\nKtórą wersję gry uruchomić?\n');
-  list.forEach((v, i) => console.log(`  ${i + 1}. ${v === WORKING ? 'robocza (to, co jest teraz w folderze)' : v.slice(1)}${i === 0 && tags.length ? '  (najnowsza)' : ''}`));
+  items.forEach((item, i) => console.log(`  ${i + 1}. ${item.label}`));
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     for (;;) {
@@ -90,6 +97,15 @@ function serve(version, folder, port) {
       const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
       if (path === '/__wersja') return reply(200, 'text/plain', version);
       if (path === '/__ustawienia' && cli) return cli.connect(res);
+      if (path === '/__status' && req.method === 'POST' && cli) {
+        let raw = '';
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 2048) return reply(413, 'text/plain', '');
+        }
+        try { cli.status(JSON.parse(raw)); } catch { return reply(400, 'text/plain', ''); }
+        return res.writeHead(204).end();
+      }
       if (path === '/__konsola.js' && cli) return reply(200, TYPES['.js'], await readFile(join(ROOT, 'scripts', 'console-client.js')));
       if (path === '/registerSW.js') return reply(200, TYPES['.js'], '');
       const file = join(folder, path.endsWith('/') ? `${path}index.html` : path);
@@ -100,7 +116,7 @@ function serve(version, folder, port) {
       }
       const body = await readFile(file);
       reply(200, TYPES[extname(file)] ?? 'application/octet-stream', body);
-      if (cli && /\.(glb|webp|jpg|json|mp3)$/.test(path)) cli.log('  ok  ' + path.split('/').pop());
+      if (cli && /\.(glb|webp|jpg|json|mp3)$/.test(path)) cli.loadingFile(path.split('/').pop());
     } catch {
       reply(404, 'text/plain', 'Nie ma takiego pliku');
     }
@@ -108,16 +124,26 @@ function serve(version, folder, port) {
   return new Promise((done, fail) => {
     server.once('error', fail);
     server.listen(port, 'localhost', () => {
-      if (process.stdin.isTTY || process.env.KACZKI_CLI === '1') cli = terminal(server);
-      done(server.address().port);
+      const listenPort = server.address().port;
+      const url = `http://localhost:${listenPort}/`;
+      const interactive = Boolean(
+        process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === 'function',
+      );
+      if (!interactive) {
+        console.log(`\nAdres gry: ${url}`);
+        console.log('Pełny ekran jest domyślnie wyłączony (włączysz go w ustawieniach lub poleceniem „ekran tak”; Esc z niego wychodzi, a po F11 tylko F11).');
+        console.log('Zamknięcie tego okna wyłącza grę.');
+      }
+      if (process.stdin.isTTY || process.env.KACZKI_CLI === '1') cli = terminal(server, { url });
+      done(listenPort);
     });
   });
 }
 
-function open(port) {
+function open(port, quiet = false) {
   const url = `http://localhost:${port}/`;
-  console.log(`\nAdres gry: ${url}`);
-  if (!process.env.BEZ_PRZEGLADARKI) spawn('cmd', ['/c', 'start', '', url], { stdio: 'ignore' });
+  if (!quiet) console.log(`\nAdres gry: ${url}`);
+  if (!process.env.BEZ_PRZEGLADARKI) spawn('cmd', ['/c', 'start', '', url], { stdio: 'ignore' }).unref();
 }
 
 try {
@@ -133,11 +159,8 @@ try {
     const running = await fetch(`http://localhost:${port}/__wersja`, { signal: AbortSignal.timeout(3000) }).then((r) => r.text()).catch(() => '');
     if (running !== version) actual = await serve(version, folder, 0); // port zajął inny program
   }
-  open(actual ?? port);
-  if (actual) {
-    console.log('Pełny ekran można włączyć w ustawieniach; Esc z niego wychodzi (po F11 wychodzi tylko F11).');
-    console.log('Zamknięcie tego okna wyłącza grę.');
-  } else {
+  open(actual ?? port, Boolean(actual));
+  if (!actual) {
     console.log('Ta wersja już działa w innym oknie.');
     setTimeout(() => {}, 4000);
   }

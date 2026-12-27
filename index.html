@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>Karmienie kaczek</title>
+  <title>Duck Feeding Simulator</title>
   <meta name="theme-color" content="#2f7d86">
   <link rel="icon" href="/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
@@ -20,14 +20,12 @@
     #parent select { min-height: 40px; max-width: 220px; font: inherit; }
     #parent button { width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 10px; background: #2f6b4f; color: #fff; font: inherit; }
     #parent details { margin-top: 12px; font-size: 13px; }
-    #loading { position: fixed; inset: 0; z-index: 3; background: #27292e; color: #ffffff; overflow: hidden; }
-    #loading pre { margin: 0; padding: 20px; font: 15px/1.45 Consolas, "Courier New", monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
-    /* Jednolite tło w kolorze głębokiej wody i proste kolory podstawowe. */
-    #loading .cmd { color: #4da3ff; }
-    #loading .ok { color: #4ccb4c; }
-    #loading .bar, #loading .num { color: #ffd23f; }
-    #loading .rest { color: #8c8c8c; }
-    #loading .bad { color: #ff5050; }
+    #loading { position: fixed; inset: 0; z-index: 3; background: #0c0c0c; color: #cccccc; overflow: hidden; }
+    #loading pre { margin: 0; padding: 8px 10px; font: 16px/1.2 Consolas, "Lucida Console", "Courier New", monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+    #loading .rest { color: #767676; }
+    #loading .bad { color: #e74856; }
+    #loading .cur { animation: blink 1.06s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
   </style>
 </head>
 <body>
@@ -62,26 +60,27 @@
     <pre></pre>
   </div>
   <script>
-    // Ekran startowy jak terminal: prawdziwe pliki w miarę wczytywania i błędy, jeśli jakiś zatrzyma grę.
+    // Minimalny ekran startowy w stylu CMD: sam tekstowy pasek postępu (i błąd, gdyby start się zatrzymał).
     (() => {
       const box = document.getElementById('loading');
       const log = box.querySelector('pre');
       const root = document.documentElement;
-      const lines = [];
       const errors = [];
       const TOTAL = 26; // tyle mniej więcej plików wczytuje gra
       let files = 0;
       const print = () => {
         const done = Math.min(20, Math.round((files / TOTAL) * 20));
-        // Każdy kawałek to [klasa koloru, tekst].
-        const parts = [['cmd', 'D:\\PROJECTS\\Games\\Feading Ducks> kaczki.exe\n'],
-          ['', 'Karmienie kaczek, '], ['num', 'wersja %WERSJA%\n\n']];
-        for (const name of lines.slice(-4)) parts.push(['ok', '  ok  '], ['', name + '\n']);
-        parts.push(['rest', '\n['], ['bar', '\u2588'.repeat(done)], ['rest', '\u2591'.repeat(20 - done) + '] '], ['num', done * 5 + '%\n'],
-          ['wait', '> wczytywanie...'], ['bad', errors.map((e) => '\n' + e).join('')]);
+        const parts = [
+          ['rest', '['],
+          ['', '\u2588'.repeat(done)],
+          ['rest', '\u2591'.repeat(20 - done) + '] '],
+          ['', done * 5 + '%'],
+          ['bad', errors.map((e) => '\n' + e).join('')],
+          ['cur', '_'],
+        ];
         log.replaceChildren(...parts.map(([kind, text]) => {
           const span = document.createElement('span');
-          span.className = kind;
+          if (kind) span.className = kind;
           span.textContent = text;
           return span;
         }));
@@ -91,7 +90,6 @@
         const name = entry.name.split('?')[0].split('/').pop();
         if (!/\.(glb|webp|jpg|json|mp3)$/.test(name)) return;
         files++;
-        lines.push(name);
         print();
       };
       try {

@@ -5,8 +5,8 @@ import { version } from './package.json';
 export default defineConfig({
   // Ścieżki względne: gra działa z korzenia domeny i z podkatalogu (GitHub Pages).
   base: './',
-  // Numer wersji na ekranie ładowania pochodzi z package.json.
-  plugins: [{ name: 'wersja', transformIndexHtml: (html) => html.replaceAll('%WERSJA%', version) }, VitePWA({
+  // Numer wersji na ekranie ładowania pochodzi z package.json (bez końcowego .0, np. 2.2).
+  plugins: [{ name: 'wersja', transformIndexHtml: (html) => html.replaceAll('%WERSJA%', version.replace(/\.0$/, '')) }, VitePWA({
     // Nowa wersja wchodzi po zamknięciu gry, nigdy w trakcie zabawy.
     registerType: 'prompt',
     injectRegister: 'script',
@@ -18,8 +18,8 @@ export default defineConfig({
       maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
     },
     manifest: {
-      name: 'Karmienie kaczek',
-      short_name: 'Kaczki',
+      name: 'Duck Feeding Simulator',
+      short_name: 'Duck Feeding',
       lang: 'pl',
       start_url: './',
       display: 'fullscreen',

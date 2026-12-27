@@ -5,11 +5,9 @@ postęp: [ROADMAP.md](ROADMAP.md), assety i licencje: [ASSETS.md](ASSETS.md).
 
 ## Uruchomienie
 
-Na Windows: dwuklik w `Uruchom gre.cmd`, potem numer wersji z listy (sam Enter: najnowsza). Lista bierze się ze znaczników gita (`v2.2`), a „robocza” to bieżący stan folderu. Każda wersja ma własny adres, więc kilka może działać naraz.
-Po wybraniu wersji w tym samym oknie konsoli można wpisywać polecenia, również podczas wczytywania.
-Na przykład `kaczki 3`, `glosnosc 45`, `grafika auto30`, `natura tak`, `pokaz nie` i `ekran nie`.
-Polecenie `pomoc` pokazuje zakresy wartości, a `koniec` wyłącza serwer. Gra stosuje zmiany po wczytaniu
-i zapisuje je w przeglądarce. Przy uruchomieniu z samego linku nadal można przytrzymać prawy górny róg.
+Na Windows: dwuklik w `Uruchom gre.cmd`, potem wybór wersji strzałkami `↑`/`↓` i `Enter` (na górze listy jest najnowsze wydanie ze znaczników gita, np. `v2.2`, a na dole „robocza”, czyli bieżący stan folderu). Każda wersja ma własny adres, więc kilka może działać naraz.
+Po uruchomieniu to samo okno konsoli przechodzi w stałe menu ustawień sterowane strzałkami, `Enter` i `Esc` (grafika z rozwijaną listą trybów, liczba kaczek, głośność, odgłosy natury, pokaz po bezczynności, pełny ekran i zakończenie gry). Pierwszy wiersz u samej góry pokazuje wczytywane pliki podczas startu, a potem na bieżąco liczbę kl./s, rozdzielczość obrazu i wybrany tryb grafiki.
+Zmiany zatwierdzone w konsoli działają również w trakcie wczytywania gry i zapisują się w przeglądarce. Przy uruchomieniu z samego linku ustawienia nadal otwiera przytrzymanie prawego górnego rogu przez 3 s.
 
 Do pracy nad kodem:
 
